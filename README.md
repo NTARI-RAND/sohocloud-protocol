@@ -80,6 +80,17 @@ python3 testdata/reproduce_responses.py
 The concurrent transport test checks every worker's operation, node ID and job
 ID, regardless of completion order, as well as the total fee requests.
 
+To check the canonical bytes and signatures for one named message, run:
+
+```sh
+python3 testdata/reproduce_spec.py --message FeeDeclaration
+```
+
+Use `--help` to list selectable names, including operator messages. The selected
+run covers that message's Ed25519 bytes and signatures and its ML-DSA-65 bytes.
+It reports its own check count and exits nonzero on a mismatch. Omit `--message`
+to run the full fixture, including the operator keyset upgrade.
+
 ## Successful response limits and migration
 
 The reference client rejects trailing JSON values or junk in `PollJobs` and
