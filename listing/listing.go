@@ -5,10 +5,12 @@ package listing
 
 import (
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"time"
 
 	"github.com/NTARI-RAND/sohocloud-protocol/canon"
 	"github.com/NTARI-RAND/sohocloud-protocol/identity"
+	"github.com/NTARI-RAND/sohocloud-protocol/signature"
 )
 
 // ComputeClass is a coarse capability tier. The protocol enumerates the tiers;
@@ -103,7 +105,11 @@ const domainListing = "sohocloud/listing/v0"
 // CanonicalBytes returns the deterministic signing payload with Signature
 // excluded. The byte format is documented in SPEC.md.
 func (l CapabilityListing) CanonicalBytes() []byte {
-	b := canon.New(domainListing)
+	return l.canonicalBytes(signature.Ed25519)
+}
+
+func (l CapabilityListing) canonicalBytes(algorithm string) []byte {
+	b := canon.New(signature.Domain(domainListing, algorithm))
 	b.String(string(l.NodeID))
 	b.String(string(l.Class))
 	b.Count(len(l.Printers))
@@ -141,4 +147,20 @@ func (l *CapabilityListing) Sign(priv ed25519.PrivateKey) {
 func (l CapabilityListing) Verify(pub ed25519.PublicKey) bool {
 	return canon.ValidTime(l.IssuedAt) &&
 		canon.VerifySig(pub, l.CanonicalBytes(), l.Signature)
+}
+
+// SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+func (l *CapabilityListing) SignMLDSA65(key *mldsa.PrivateKey) error {
+	sig, err := signature.SignMLDSA65(key, l.canonicalBytes(signature.MLDSA65))
+	if err != nil {
+		return err
+	}
+	l.Signature = sig
+	return nil
+}
+
+// VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
+func (l CapabilityListing) VerifyMLDSA65(pub []byte) bool {
+	return canon.ValidTime(l.IssuedAt) &&
+		signature.Verify(signature.MLDSA65, pub, l.canonicalBytes(signature.MLDSA65), l.Signature)
 }

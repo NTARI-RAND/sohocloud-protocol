@@ -13,6 +13,7 @@ package lease
 
 import (
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -22,6 +23,7 @@ import (
 	"github.com/NTARI-RAND/sohocloud-protocol/canon"
 	"github.com/NTARI-RAND/sohocloud-protocol/fees"
 	"github.com/NTARI-RAND/sohocloud-protocol/identity"
+	"github.com/NTARI-RAND/sohocloud-protocol/signature"
 )
 
 // SizeClass is a quantized payload size (in bytes) that a coordinator and its
@@ -155,7 +157,11 @@ const (
 // CanonicalBytes returns the deterministic signing payload, Signature
 // excluded. Byte format documented in SPEC.md §4.7.
 func (l StorageLease) CanonicalBytes() []byte {
-	b := canon.New(domainLease)
+	return l.canonicalBytes(signature.Ed25519)
+}
+
+func (l StorageLease) canonicalBytes(algorithm string) []byte {
+	b := canon.New(signature.Domain(domainLease, algorithm))
 	b.String(l.LeaseID)
 	b.String(string(l.NodeID))
 	b.Bytes(l.ShardRef[:])
@@ -179,9 +185,29 @@ func (l StorageLease) Verify(pub ed25519.PublicKey) bool {
 		canon.VerifySig(pub, l.CanonicalBytes(), l.Signature)
 }
 
+// SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+func (l *StorageLease) SignMLDSA65(key *mldsa.PrivateKey) error {
+	sig, err := signature.SignMLDSA65(key, l.canonicalBytes(signature.MLDSA65))
+	if err != nil {
+		return err
+	}
+	l.Signature = sig
+	return nil
+}
+
+// VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
+func (l StorageLease) VerifyMLDSA65(pub []byte) bool {
+	return canon.ValidTime(l.IssuedAt) && canon.ValidTime(l.ExpiresAt) &&
+		signature.Verify(signature.MLDSA65, pub, l.canonicalBytes(signature.MLDSA65), l.Signature)
+}
+
 // CanonicalBytes for the decline (SPEC.md §4.8).
 func (d LeaseDecline) CanonicalBytes() []byte {
-	b := canon.New(domainLeaseDecline)
+	return d.canonicalBytes(signature.Ed25519)
+}
+
+func (d LeaseDecline) canonicalBytes(algorithm string) []byte {
+	b := canon.New(signature.Domain(domainLeaseDecline, algorithm))
 	b.String(d.LeaseID)
 	b.String(string(d.NodeID))
 	b.String(string(d.Reason))
@@ -200,9 +226,29 @@ func (d LeaseDecline) Verify(pub ed25519.PublicKey) bool {
 		canon.VerifySig(pub, d.CanonicalBytes(), d.Signature)
 }
 
+// SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+func (d *LeaseDecline) SignMLDSA65(key *mldsa.PrivateKey) error {
+	sig, err := signature.SignMLDSA65(key, d.canonicalBytes(signature.MLDSA65))
+	if err != nil {
+		return err
+	}
+	d.Signature = sig
+	return nil
+}
+
+// VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
+func (d LeaseDecline) VerifyMLDSA65(pub []byte) bool {
+	return canon.ValidTime(d.DeclinedAt) &&
+		signature.Verify(signature.MLDSA65, pub, d.canonicalBytes(signature.MLDSA65), d.Signature)
+}
+
 // CanonicalBytes for the release (SPEC.md §4.9).
 func (r LeaseRelease) CanonicalBytes() []byte {
-	b := canon.New(domainLeaseRelease)
+	return r.canonicalBytes(signature.Ed25519)
+}
+
+func (r LeaseRelease) canonicalBytes(algorithm string) []byte {
+	b := canon.New(signature.Domain(domainLeaseRelease, algorithm))
 	b.String(r.LeaseID)
 	b.String(string(r.NodeID))
 	b.Time(r.ReleasedAt)
@@ -220,9 +266,29 @@ func (r LeaseRelease) Verify(pub ed25519.PublicKey) bool {
 		canon.VerifySig(pub, r.CanonicalBytes(), r.Signature)
 }
 
+// SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+func (r *LeaseRelease) SignMLDSA65(key *mldsa.PrivateKey) error {
+	sig, err := signature.SignMLDSA65(key, r.canonicalBytes(signature.MLDSA65))
+	if err != nil {
+		return err
+	}
+	r.Signature = sig
+	return nil
+}
+
+// VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
+func (r LeaseRelease) VerifyMLDSA65(pub []byte) bool {
+	return canon.ValidTime(r.ReleasedAt) &&
+		signature.Verify(signature.MLDSA65, pub, r.canonicalBytes(signature.MLDSA65), r.Signature)
+}
+
 // CanonicalBytes for the proof response (SPEC.md §4.10).
 func (p ProofResponse) CanonicalBytes() []byte {
-	b := canon.New(domainProof)
+	return p.canonicalBytes(signature.Ed25519)
+}
+
+func (p ProofResponse) canonicalBytes(algorithm string) []byte {
+	b := canon.New(signature.Domain(domainProof, algorithm))
 	b.String(p.LeaseID)
 	b.String(string(p.NodeID))
 	b.Int64(p.Offset)
@@ -242,4 +308,20 @@ func (p *ProofResponse) Sign(priv ed25519.PrivateKey) {
 func (p ProofResponse) Verify(pub ed25519.PublicKey) bool {
 	return canon.ValidTime(p.RespondedAt) &&
 		canon.VerifySig(pub, p.CanonicalBytes(), p.Signature)
+}
+
+// SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+func (p *ProofResponse) SignMLDSA65(key *mldsa.PrivateKey) error {
+	sig, err := signature.SignMLDSA65(key, p.canonicalBytes(signature.MLDSA65))
+	if err != nil {
+		return err
+	}
+	p.Signature = sig
+	return nil
+}
+
+// VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
+func (p ProofResponse) VerifyMLDSA65(pub []byte) bool {
+	return canon.ValidTime(p.RespondedAt) &&
+		signature.Verify(signature.MLDSA65, pub, p.canonicalBytes(signature.MLDSA65), p.Signature)
 }
