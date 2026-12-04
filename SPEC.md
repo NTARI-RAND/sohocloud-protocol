@@ -707,3 +707,26 @@ not sign protocol messages.
 
 - [FIPS 204](https://doi.org/10.6028/NIST.FIPS.204)
 - [FIPS 205](https://doi.org/10.6028/NIST.FIPS.205)
+
+### 12.1 Whole operator keyset upgrade
+
+An active Ed25519 operator authorizes a one-way upgrade with two distinct
+CURRENT signing keys. Sign the following domain-separated payload using v0
+field encodings and Ed25519. The domain is
+`sohocloud/operator-keyset-upgrade/v1`.
+
+Order: the fields of §11.1 in their original order through `Idx1`, followed
+by the destination coordinator ID (string), the new algorithm string
+`ml-dsa-65`, the number of replacement keys (count, exactly seven), and
+one raw ML-DSA-65 public key (bytes) at each index from 0 through 6.
+The authorization cannot be used as a live operator transmission or by
+another coordinator.
+
+The coordinator verifies freshness and consumes the authorization in its
+durable operator replay window. It issues fresh conformance challenges
+against the seven proposed keys while the old keyset remains live. The
+coordinator verifies every required suite and atomically replaces the entire
+live keyset only if the authorized outgoing keyset is still live and
+unchanged. The upgrade retains the operator identifier, replay history, and
+retired key records. No candidate key is active before the transaction
+commits.
