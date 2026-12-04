@@ -7,9 +7,11 @@ package fees
 
 import (
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"time"
 
 	"github.com/NTARI-RAND/sohocloud-protocol/canon"
+	"github.com/NTARI-RAND/sohocloud-protocol/signature"
 )
 
 // Terms is a revenue split in basis points. ContributorShareBps and
@@ -38,7 +40,11 @@ const domainFee = "sohocloud/fee/v0"
 // CanonicalBytes returns the deterministic signing payload with Signature
 // excluded.
 func (f FeeDeclaration) CanonicalBytes() []byte {
-	b := canon.New(domainFee)
+	return f.canonicalBytes(signature.Ed25519)
+}
+
+func (f FeeDeclaration) canonicalBytes(algorithm string) []byte {
+	b := canon.New(signature.Domain(domainFee, algorithm))
 	b.String(f.CoordinatorID)
 	b.Int64(int64(f.Terms.ContributorShareBps))
 	b.Int64(int64(f.Terms.PlatformFeeBps))
@@ -57,4 +63,20 @@ func (f *FeeDeclaration) Sign(priv ed25519.PrivateKey) {
 func (f FeeDeclaration) Verify(pub ed25519.PublicKey) bool {
 	return canon.ValidTime(f.EffectiveAt) &&
 		canon.VerifySig(pub, f.CanonicalBytes(), f.Signature)
+}
+
+// SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+func (f *FeeDeclaration) SignMLDSA65(key *mldsa.PrivateKey) error {
+	sig, err := signature.SignMLDSA65(key, f.canonicalBytes(signature.MLDSA65))
+	if err != nil {
+		return err
+	}
+	f.Signature = sig
+	return nil
+}
+
+// VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
+func (f FeeDeclaration) VerifyMLDSA65(pub []byte) bool {
+	return canon.ValidTime(f.EffectiveAt) &&
+		signature.Verify(signature.MLDSA65, pub, f.canonicalBytes(signature.MLDSA65), f.Signature)
 }
