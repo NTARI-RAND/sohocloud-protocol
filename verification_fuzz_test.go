@@ -38,13 +38,16 @@ func nodeMessages(pub ed25519.PublicKey) []nodeMessage {
 	}
 }
 
-func setMessageTimes(m nodeMessage, stamp time.Time) {
+func setMessageTimes(m nodeMessage, stamp time.Time) int {
+	count := 0
 	value := reflect.ValueOf(m).Elem()
 	for i := 0; i < value.NumField(); i++ {
 		if value.Field(i).Type() == reflect.TypeOf(time.Time{}) {
 			value.Field(i).Set(reflect.ValueOf(stamp))
+			count++
 		}
 	}
+	return count
 }
 
 // An attacker can sign the encoder's incomplete output. SPEC §3 still
@@ -89,13 +92,58 @@ func TestVerifyRepresentableTimeBoundaries(t *testing.T) {
 	}
 }
 
+func TestSignRejectsUnrepresentableTime(t *testing.T) {
+	priv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{9}, 32))
+	pub := priv.Public().(ed25519.PublicKey)
+	badTimes := []time.Time{
+		{},
+		time.Unix(0, -1<<63).Add(-time.Nanosecond),
+		time.Unix(0, 1<<63-1).Add(time.Nanosecond),
+	}
+	for _, m := range nodeMessages(pub) {
+		value := reflect.ValueOf(m).Elem()
+		for field := 0; field < value.NumField(); field++ {
+			if value.Field(field).Type() != reflect.TypeOf(time.Time{}) {
+				continue
+			}
+			t.Run(value.Type().Name()+"/"+value.Type().Field(field).Name, func(t *testing.T) {
+				for _, bad := range badTimes {
+					setMessageTimes(m, time.Unix(0, 0))
+					m.Sign(priv)
+					if !m.Verify(pub) {
+						t.Fatal("could not sign message with Unix epoch timestamp")
+					}
+					value.Field(field).Set(reflect.ValueOf(bad))
+					m.Sign(priv)
+					if value.FieldByName("Signature").Len() != 0 {
+						t.Fatalf("Sign left a signature for %v", bad)
+					}
+				}
+			})
+		}
+	}
+}
+
 func FuzzMessageVerification(f *testing.F) {
+	priv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{9}, 32))
+	pub := priv.Public().(ed25519.PublicKey)
+	types := make(map[reflect.Type]bool)
+	fields := 0
+	for _, m := range nodeMessages(pub) {
+		types[reflect.TypeOf(m)] = true
+		fields += setMessageTimes(m, time.Unix(0, 0))
+	}
+	if len(types) != 12 {
+		f.Fatalf("timestamp corpus covers %d distinct message types, want 12", len(types))
+	}
+	if fields != 14 {
+		f.Fatalf("timestamp corpus covers %d time fields, want 14", fields)
+	}
+
 	f.Add(uint8(0), int64(1700000000), int32(123456789), []byte{}, []byte{})
 	f.Add(uint8(11), int64(16725225600), int32(0), []byte{0}, []byte{0})      // year 2500
 	f.Add(uint8(6), int64(-9223372037), int32(145224192), []byte{}, []byte{}) // minimum
 	f.Fuzz(func(t *testing.T, kind uint8, seconds int64, nanos int32, key, sig []byte) {
-		priv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{9}, 32))
-		pub := priv.Public().(ed25519.PublicKey)
 		messages := nodeMessages(pub)
 		m := messages[int(kind)%len(messages)]
 		stamp := time.Unix(seconds, int64(nanos)).UTC()

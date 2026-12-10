@@ -43,10 +43,8 @@ const (
 )
 
 // ValidTime reports whether t encodes as int64 UTC Unix nanoseconds without
-// overflow. Producers MUST validate timestamps with this before signing, and
-// verifiers/decoders MUST reject a message whose timestamp fails it — an
-// out-of-range instant is an encoding error, not a value to be wrapped
-// (SPEC §3).
+// overflow. Producers MUST validate timestamps before signing, and verifiers
+// MUST reject a message with an out-of-range timestamp (SPEC §3).
 func ValidTime(t time.Time) bool {
 	u := t.UTC()
 	return !u.Before(minRepresentableUnixNano) && !u.After(maxRepresentableUnixNano)
@@ -129,9 +127,8 @@ func (buf *Buffer) Time(t time.Time) *Buffer {
 }
 
 // Err returns the first encoding error latched during construction (currently
-// only ErrTimeOutOfRange), or nil. A caller that builds canonical bytes from
-// untrusted field values (a verifier or transport decoder) MUST check Err()
-// and reject the message before trusting Sum().
+// only ErrTimeOutOfRange), or nil. A caller that builds canonical bytes MUST
+// reject an encoding error before using Sum() to sign or verify a message.
 func (buf *Buffer) Err() error {
 	return buf.err
 }

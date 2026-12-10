@@ -85,13 +85,18 @@ The reference client rejects trailing JSON values or junk in `PollJobs` and
 and unknown object fields remain accepted. Failed decoding returns no partial
 result. This stricter framing is proposed for module release v0.4.0 and
 preserves canonical message bytes and the `/v0` endpoints. The release also
-rejects zero or out-of-range timestamps during signature verification. Use
-nonzero times representable as signed 64-bit Unix nanoseconds in signed fixtures.
+rejects out-of-range timestamps during signature verification, including Go's
+zero `time.Time` (year 1). The Unix epoch is valid. The reference `Sign` methods
+clear `Signature` if any timestamp is out of range. Use times representable as
+signed 64-bit Unix nanoseconds in signed fixtures.
+
+The reference handler applies a 1 MiB limit to POST bodies. Requests exceeding
+that limit receive HTTP 413 before reaching the coordinator.
 
 To opt into a local success-body byte budget, set `MaxResponseBytes` on
 `httpjson.Client`. Zero keeps response size unbounded; negative values fail
-before sending. Positive values include whitespace, ignored POST content, and
-one detection byte beyond the configured limit. Overflow returns
+before sending. The budget counts whitespace and ignored POST response content.
+The client reads at most one extra byte to detect overflow and returns
 `httpjson.ErrResponseTooLarge` without exposing the payload. Limits count the
 bytes exposed by the HTTP response body, including automatically decompressed
 content, and are not exact process-memory ceilings: buffering and decoded Go
@@ -101,8 +106,8 @@ Before rollout, merge and publish the reviewed protocol as a new immutable
 v0.4.0 tag, then finish the Cloudy and SoHoLINK dependency drafts against that
 published tag. Fetch real module checksums and run each consumer's required
 checks without a local workspace override. Do not move existing tags or commit
-a local `replace`. Existing deployments get no automatic byte budget; their
-owners choose one for their workloads. Framing failures and body-limit errors
+a local `replace`. Deployment owners choose whether to set a success-response
+budget for their workloads. Framing failures and body-limit errors
 add no retry and do not establish whether an earlier request was applied.
 
 The consumer drafts upgrade from v0.1.0, whose listing and assignment canonical

@@ -31,7 +31,12 @@ func (h Heartbeat) CanonicalBytes() []byte {
 }
 
 // Sign sets Signature using the node's private key.
+// If a timestamp is out of range, Sign clears Signature instead.
 func (h *Heartbeat) Sign(priv ed25519.PrivateKey) {
+	if !canon.ValidTime(h.SentAt) {
+		h.Signature = nil
+		return
+	}
 	h.Signature = ed25519.Sign(priv, h.CanonicalBytes())
 }
 

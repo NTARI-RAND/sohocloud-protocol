@@ -22,8 +22,19 @@ func FuzzOperatorVerification(f *testing.F) {
 			f.Fatal(err)
 		}
 		f.Add(uint8(i), string(b), keys[2].PublicKey)
+		if i == 0 {
+			// Keep the signed transmission intact so these reach the key-length check.
+			f.Add(uint8(i), string(b), []byte{})
+			f.Add(uint8(i), string(b), make([]byte, ed25519.PublicKeySize-1))
+		}
 	}
-	f.Add(uint8(0), `{"Idx0":-1,"Idx1":7,"Algo":"unknown"}`, []byte{})
+	// Keep the valid nonce so this exercises an invalid index.
+	tx.Idx0 = -1
+	malformed, err := json.Marshal(tx)
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(uint8(0), string(malformed), keys[2].PublicKey)
 	f.Fuzz(func(t *testing.T, kind uint8, payload string, key []byte) {
 		// A registry supplied by an external coordinator may contain malformed
 		// key material; verification must fail safely rather than panic.

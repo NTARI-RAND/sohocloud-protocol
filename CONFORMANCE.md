@@ -68,15 +68,16 @@ success-body budget, not a network-wide admission or job-count rule.
 `TestClientCancellationWhileReadingResponse` cover bounded reads, cleanup,
 signature preservation, and cancellation. CI runs
 `testdata/reproduce_responses.py` to independently check framing, operation
-shapes, and budgets against the shared fixtures. It also reproduces the
-existing canonical signing vectors.
+shapes, and budgets against the shared fixtures. CI separately runs
+`testdata/reproduce_spec.py` to reproduce the canonical signing vectors.
 
 The proposed module release is **v0.4.0**. It is not published by this change;
 consumer dependency updates and clean tagged-module verification remain release
 gates. The release also includes stricter verification of signed times.
-Use nonzero timestamps representable as signed 64-bit Unix nanoseconds, including
-in signed test fixtures. Signed message domains remain `v0`, and this framing
-change preserves the canonical fields and signatures.
+Go's zero `time.Time` (year 1) is rejected. The Unix epoch is valid. The
+reference signers clear the signature for times outside the signed 64-bit Unix
+nanosecond range. Signed message domains remain `v0` and valid messages retain
+their canonical fields and signatures.
 
 ## Reliability checks
 

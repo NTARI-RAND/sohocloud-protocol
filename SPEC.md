@@ -111,8 +111,11 @@ Primitives, in the exact order fields are listed for each message in §4:
   The reference encoder enforces this: `canon.Buffer.Time` appends nothing and
   latches `canon.ErrTimeOutOfRange` (retrievable via `Buffer.Err()`) instead of
   emitting a wrapped value, so two instants ~584 years apart can never alias to
-  identical bytes. A producer MUST reject via `canon.ValidTime` before signing;
-  a verifier/decoder MUST reject a message whose timestamp fails it.
+  identical bytes. A producer MUST reject any out-of-range instant before
+  signing. A verifier MUST reject any out-of-range instant before checking the
+  signature. The reference implementation uses `canon.ValidTime` for both
+  checks. Go's zero `time.Time` (year 1) is outside the range. The Unix epoch
+  (zero Unix nanoseconds) is within it.
 - **repeated field** — an unsigned LEB128 varint *count* (the number of elements)
   encoded FIRST, then each element's fields encoded in order, fully inline, using
   the normal primitive rules above. A repeated element that is itself a string is
@@ -399,7 +402,15 @@ GET  /v0/fees                                   -> 200 FeeDeclaration
 ```
 
 SPIFFE binding (§2) is applied by middleware in front of the handler; the
-reference handler wires routes and JSON only and is not the authenticator.
+reference handler routes and decodes JSON. It delegates signed-message
+verification, including timestamp validation under §3, to the coordinator's
+implementation. JSON decoding alone does not validate the signature or its
+signed timestamps.
+
+The reference handler caps POST bodies at 1 MiB (1,048,576 bytes). Requests that
+exceed the cap receive HTTP 413 before coordinator dispatch, including bodies
+with no declared length and bytes after the first JSON value. This is a local
+limit of the reference HTTP+JSON handler.
 
 ### 7.1 Successful response framing and local byte budgets
 
