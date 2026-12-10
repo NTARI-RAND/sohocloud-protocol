@@ -110,7 +110,12 @@ func (a Assignment) canonicalBytes(algorithm string) []byte {
 }
 
 // Sign sets Signature using the coordinator's private key.
+// If a timestamp is out of range, Sign clears Signature instead.
 func (a *Assignment) Sign(priv ed25519.PrivateKey) {
+	if !canon.ValidTime(a.OfferedAt) {
+		a.Signature = nil
+		return
+	}
 	a.Signature = ed25519.Sign(priv, a.CanonicalBytes())
 }
 
@@ -157,7 +162,12 @@ func (d Decline) canonicalBytes(algorithm string) []byte {
 }
 
 // Sign sets Signature using the node's private key.
+// If a timestamp is out of range, Sign clears Signature instead.
 func (d *Decline) Sign(priv ed25519.PrivateKey) {
+	if !canon.ValidTime(d.DeclinedAt) {
+		d.Signature = nil
+		return
+	}
 	d.Signature = ed25519.Sign(priv, d.CanonicalBytes())
 }
 
@@ -206,7 +216,12 @@ func (r JobReport) canonicalBytes(algorithm string) []byte {
 }
 
 // Sign sets Signature using the node's private key.
+// If a timestamp is out of range, Sign clears Signature instead.
 func (r *JobReport) Sign(priv ed25519.PrivateKey) {
+	if !canon.ValidTime(r.StartedAt) || !canon.ValidTime(r.FinishedAt) {
+		r.Signature = nil
+		return
+	}
 	r.Signature = ed25519.Sign(priv, r.CanonicalBytes())
 }
 

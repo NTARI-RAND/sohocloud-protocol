@@ -175,7 +175,12 @@ func (l StorageLease) canonicalBytes(algorithm string) []byte {
 }
 
 // Sign sets Signature using the coordinator's private key.
+// If a timestamp is out of range, Sign clears Signature instead.
 func (l *StorageLease) Sign(priv ed25519.PrivateKey) {
+	if !canon.ValidTime(l.IssuedAt) || !canon.ValidTime(l.ExpiresAt) {
+		l.Signature = nil
+		return
+	}
 	l.Signature = ed25519.Sign(priv, l.CanonicalBytes())
 }
 
@@ -220,7 +225,12 @@ func (d LeaseDecline) canonicalBytes(algorithm string) []byte {
 }
 
 // Sign sets Signature using the node's private key.
+// If a timestamp is out of range, Sign clears Signature instead.
 func (d *LeaseDecline) Sign(priv ed25519.PrivateKey) {
+	if !canon.ValidTime(d.DeclinedAt) {
+		d.Signature = nil
+		return
+	}
 	d.Signature = ed25519.Sign(priv, d.CanonicalBytes())
 }
 
@@ -264,7 +274,12 @@ func (r LeaseRelease) canonicalBytes(algorithm string) []byte {
 }
 
 // Sign sets Signature using the node's private key.
+// If a timestamp is out of range, Sign clears Signature instead.
 func (r *LeaseRelease) Sign(priv ed25519.PrivateKey) {
+	if !canon.ValidTime(r.ReleasedAt) {
+		r.Signature = nil
+		return
+	}
 	r.Signature = ed25519.Sign(priv, r.CanonicalBytes())
 }
 
@@ -312,7 +327,12 @@ func (p ProofResponse) canonicalBytes(algorithm string) []byte {
 }
 
 // Sign sets Signature using the node's private key.
+// If a timestamp is out of range, Sign clears Signature instead.
 func (p *ProofResponse) Sign(priv ed25519.PrivateKey) {
+	if !canon.ValidTime(p.RespondedAt) {
+		p.Signature = nil
+		return
+	}
 	p.Signature = ed25519.Sign(priv, p.CanonicalBytes())
 }
 
