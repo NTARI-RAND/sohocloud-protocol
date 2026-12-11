@@ -65,7 +65,7 @@ verification key out of band (registration, SVID material, or a registry).
 ## 3. Canonical byte encoding (for signatures)
 
 Every signed message is signed over its **canonical bytes**, computed with the
-`Signature` field EXCLUDED. Signatures are **ed25519**.
+`Signature` field EXCLUDED. For the original v0 domain, signatures are **Ed25519**. The ML-DSA-65 suite uses the same field encoding with the versioned domains defined in §12.
 
 Signing is NOT performed over JSON or any transport encoding. It is performed
 over the following deterministic, length-prefixed format so that signatures are
@@ -471,12 +471,20 @@ JSON first.
   `sig1_hex`, BOTH taken over the SAME `canonical_bytes_hex`. A conformant
   implementation reproduces `canonical_bytes_hex` from the §11 field order and
   verifies both signatures at their indices.
+- **`mldsa65`** — `keys` lists seven fixture keys with the same metadata as
+  the operator registry above. `messages` contains the fifteen §12 cases,
+  each with its domain tag, input fields, canonical bytes, and one core
+  or two operator signatures. Each signature's `key_index` resolves in
+  `mldsa65.keys`. For operator messages the signatures follow `Idx0` and
+  `Idx1` in that order. `keyset_upgrade` contains the §12.1 preimage and
+  both outgoing Ed25519 signatures. Its `ReplacementKeyIndices` lists the
+  new public keys in replacement order from `mldsa65.keys`. The outgoing
+  signing indices resolve in the Ed25519 operator's `operator_messages` registry.
 
   > **Field order trap.** Each message's `fields` object lists keys in
   > **alphabetical order for readability, NOT canonical order.** Canonical order
-  > comes ONLY from the `Order:` clause of that message in §4. An implementer who
-  > encodes fields in the JSON key order will produce wrong bytes and signatures
-  > that do not verify.
+  > comes from the message's specified field order in §§4, 11 and 12.
+  > Encoding in JSON key order can produce bytes that fail verification.
 
 ### 10.2 How to use the fixture
 
@@ -487,15 +495,22 @@ JSON first.
    `signature_hex` against `public_key_hex` over your independently derived bytes.
    Signature verification over your OWN bytes is the strongest cross-check: it can
    only pass if your bytes are identical to the reference generator's.
+3. For each §11 operator message, rebuild the canonical bytes and verify both
+   signatures with their registered keys.
+4. Repeat for the §12 messages using the ML-DSA-65 domain tags and keys, then
+   rebuild the §12.1 upgrade payload and verify both outgoing Ed25519 signatures.
 
-The reference test lives in `vectors/vectors_test.go`. It regenerates every
-vector from the current code and asserts byte-for-byte equality with the
-committed JSON, so a drift between code and fixture fails the build; it also
-re-parses the committed file and verifies every signature. Regenerate
-intentionally with `go test ./vectors -update` (or the
-`SOHOCLOUD_UPDATE_VECTORS` env var). All vectors use fixed byte-fill seeds and
-hardcoded timestamps — there is no `crypto/rand` and no `time.Now()`, so the
-output is fully deterministic.
+The Go golden tests compare the regenerated vectors byte-for-byte with the
+committed JSON and exercise signature verification. The ML-DSA-65 fixture uses
+deterministic test signatures from fixed seeds. The Go tests also verify that
+the reference signers' hedged signatures cover those same canonical bytes.
+Regenerate intentional changes with `go test ./vectors -update` or the
+`SOHOCLOUD_UPDATE_VECTORS` environment variable.
+
+The independent Python reproducer rebuilds both suites' canonical bytes and
+the upgrade preimage. It verifies Ed25519 signatures, including the upgrade
+authorization. Independent verification of the ML-DSA-65 signatures is an
+open conformance item.
 
 ### 10.3 Worked example: a `Heartbeat`, byte by byte
 
@@ -667,3 +682,66 @@ canonical bytes, a signature produced for a conformance challenge can NEVER
 verify as an `OperatorTransmission`, and vice versa. It carries no nonce/`Seq`
 of its own — freshness comes from the verifier's `Challenge` — so the §11.0
 nonce rule does not apply to it; all other §11.0 checks do.
+
+
+## 12. ML-DSA-65 signature suite
+
+This suite uses FIPS 204 pure ML-DSA-65 with an empty context. A public key is
+1,952 raw bytes and a signature is 3,309 raw bytes. The algorithm identifier
+for key registries and operator messages is `ml-dsa-65`.
+
+For every signed message in §4 and §11, replace the final `/v0` in the
+canonical domain tag with `/v1-mldsa`. Field order, value encoding, timestamp
+validation, and signature exclusion remain identical. The reference
+HTTP+JSON transport carries the signature in the same field as the v0
+signature. For core messages, the verifier selects the suite from the
+trusted sender key configured out of band. It MUST NOT infer the suite
+from the length of a supplied signature or retry with a different suite.
+
+Section 11 also binds `Algo` into the signed fields. Each index of the
+operator's active keyset MUST use the same algorithm. A single-key operator
+rotation uses the same suite for the authorizing keys and the replacement
+key. The quantum-resistant version of a node key rotation likewise uses an
+ML-DSA-65 successor, and a revocation still binds to the exact trusted key.
+
+The v0 domains and Ed25519 formats remain available for legacy readers.
+Install and authenticate the new trust material before a coordinated suite
+change. A deployment using ML-DSA-65 MUST pin the new keys and suite for live
+verification. Preserve legacy records with their original trust context
+and prevent legacy keys from authorizing live messages after cutover.
+
+ML-DSA-65 is the parameter set already selected for operator authentication.
+FIPS 204 gives ML-DSA-44 category 2 with 2,420-byte signatures, ML-DSA-65
+category 3 with 3,309-byte signatures, and ML-DSA-87 category 5 with 4,627-byte
+signatures. Category 3 is the chosen balance for operator and coordinator
+authority, with less wire overhead than category 5. SLH-DSA offers a
+different, hash-based design with larger signatures at category 3. Go 1.27
+implements ML-DSA-65 in its standard library, preserving the protocol's
+dependency boundary. ML-KEM is a separate key agreement primitive and does
+not sign protocol messages.
+
+- [FIPS 204](https://doi.org/10.6028/NIST.FIPS.204)
+- [FIPS 205](https://doi.org/10.6028/NIST.FIPS.205)
+
+### 12.1 Whole operator keyset upgrade
+
+An active Ed25519 operator authorizes a one-way upgrade with two distinct
+CURRENT signing keys. Sign the following domain-separated payload using v0
+field encodings and Ed25519. The domain is
+`sohocloud/operator-keyset-upgrade/v1`.
+
+Order: the fields of §11.1 in their original order through `Idx1`, followed
+by the destination coordinator ID (string), the new algorithm string
+`ml-dsa-65`, the number of replacement keys (count, exactly seven), and
+one raw ML-DSA-65 public key (bytes) at each index from 0 through 6.
+The authorization cannot be used as a live operator transmission or by
+another coordinator.
+
+The coordinator verifies freshness and consumes the authorization in its
+durable operator replay window. It issues fresh conformance challenges
+against the seven proposed keys while the old keyset remains live. The
+coordinator verifies every required suite and atomically replaces the entire
+live keyset only if the authorized outgoing keyset is still live and
+unchanged. The upgrade retains the operator identifier, replay history, and
+retired key records. No candidate key is active before the transaction
+commits.

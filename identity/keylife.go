@@ -3,9 +3,11 @@ package identity
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"time"
 
 	"github.com/NTARI-RAND/sohocloud-protocol/canon"
+	"github.com/NTARI-RAND/sohocloud-protocol/signature"
 )
 
 // KeyRotation replaces a node's verification key. It is signed by the OLD
@@ -46,7 +48,11 @@ const (
 // CanonicalBytes returns the deterministic signing payload, Signature
 // excluded. Byte format documented in SPEC.md §4.11.
 func (k KeyRotation) CanonicalBytes() []byte {
-	b := canon.New(domainRotate)
+	return k.canonicalBytes(signature.Ed25519)
+}
+
+func (k KeyRotation) canonicalBytes(algorithm string) []byte {
+	b := canon.New(signature.Domain(domainRotate, algorithm))
 	b.String(string(k.NodeID))
 	b.Bytes(k.NewPublicKey)
 	b.String(k.Algo)
@@ -74,10 +80,32 @@ func (k KeyRotation) Verify(currentPub ed25519.PublicKey) bool {
 		canon.VerifySig(currentPub, k.CanonicalBytes(), k.Signature)
 }
 
+// SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+func (k *KeyRotation) SignMLDSA65(key *mldsa.PrivateKey) error {
+	sig, err := signature.SignMLDSA65(key, k.canonicalBytes(signature.MLDSA65))
+	if err != nil {
+		return err
+	}
+	k.Signature = sig
+	return nil
+}
+
+// VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
+func (k KeyRotation) VerifyMLDSA65(currentPub []byte) bool {
+	return canon.ValidTime(k.RotatedAt) &&
+		k.Algo == signature.MLDSA65 &&
+		signature.ValidPublicKey(k.Algo, k.NewPublicKey) &&
+		signature.Verify(signature.MLDSA65, currentPub, k.canonicalBytes(signature.MLDSA65), k.Signature)
+}
+
 // CanonicalBytes returns the deterministic signing payload, Signature
 // excluded. Byte format documented in SPEC.md §4.12.
 func (k KeyRevocation) CanonicalBytes() []byte {
-	b := canon.New(domainRevoke)
+	return k.canonicalBytes(signature.Ed25519)
+}
+
+func (k KeyRevocation) canonicalBytes(algorithm string) []byte {
+	b := canon.New(signature.Domain(domainRevoke, algorithm))
 	b.String(string(k.NodeID))
 	b.Bytes(k.RevokedPublicKey)
 	b.Time(k.RevokedAt)
@@ -107,4 +135,21 @@ func (k KeyRevocation) Verify(trustedPub ed25519.PublicKey) bool {
 		len(k.RevokedPublicKey) == ed25519.PublicKeySize &&
 		bytes.Equal(k.RevokedPublicKey, trustedPub) &&
 		canon.VerifySig(k.RevokedPublicKey, k.CanonicalBytes(), k.Signature)
+}
+
+// SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+func (k *KeyRevocation) SignMLDSA65(key *mldsa.PrivateKey) error {
+	sig, err := signature.SignMLDSA65(key, k.canonicalBytes(signature.MLDSA65))
+	if err != nil {
+		return err
+	}
+	k.Signature = sig
+	return nil
+}
+
+// VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
+func (k KeyRevocation) VerifyMLDSA65(trustedPub []byte) bool {
+	return canon.ValidTime(k.RevokedAt) &&
+		bytes.Equal(k.RevokedPublicKey, trustedPub) &&
+		signature.Verify(signature.MLDSA65, trustedPub, k.canonicalBytes(signature.MLDSA65), k.Signature)
 }

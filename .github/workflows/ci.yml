@@ -34,7 +34,7 @@ jobs:
       # reproduce_spec.py is a stdlib-only Python reimplementation of the SPEC §3
       # canonical encoding (hand-rolled ed25519 included). It rebuilds every
       # canonical_bytes_hex in testdata/vectors.json from field values alone and
-      # verifies all signatures; it exits non-zero on any mismatch. This gate is
-      # what keeps the golden vectors honest for non-Go implementers.
+      # verifies the Ed25519 signatures. Go checks the ML-DSA-65 signatures.
+      # The reproducer exits nonzero on a mismatch.
       - name: Reproduce golden vectors from SPEC (Python, no Go)
         run: python testdata/reproduce_spec.py
