@@ -14,10 +14,8 @@
 //	go test ./vectors -run TestVectors -update
 //	SOHOCLOUD_UPDATE_VECTORS=1 go test ./vectors -run TestVectors
 //
-// Determinism: every key derives from a fixed 32-byte seed (ed25519 is
-// deterministic per RFC 8032) and every timestamp is a hardcoded UnixNano
-// constant. No crypto/rand, no time.Now — the same inputs always yield identical
-// canonical_bytes and signatures.
+// The committed keys and signatures use fixed seeds and timestamps. ML-DSA
+// vectors use deterministic signatures after checking the reference signer.
 package vectors
 
 import (
@@ -56,6 +54,7 @@ type vectorFile struct {
 	Primitives       []primitiveCase `json:"primitives"`
 	Messages         []messageCase   `json:"messages"`
 	OperatorMessages []operatorCase  `json:"operator_messages"`
+	MLDSA65          mldsaVectors    `json:"mldsa65"`
 }
 
 // encodingDoc restates the wire rules inline so the file is self-describing for a
@@ -95,7 +94,7 @@ type messageCase struct {
 type operatorKey struct {
 	Index        int    `json:"index"`
 	SeedHex      string `json:"seed_hex"`       // fixed seed the keypair derives from
-	PublicKeyHex string `json:"public_key_hex"` // raw 32-byte ed25519 public key
+	PublicKeyHex string `json:"public_key_hex"` // raw public key for Algo
 	Algo         string `json:"algo"`
 }
 
@@ -215,9 +214,13 @@ func fieldsJSON(t *testing.T, v any) json.RawMessage {
 	return json.RawMessage(raw)
 }
 
-func genMessages(t *testing.T) []messageCase {
+func genMessages(t *testing.T, mldsa *mldsaVectorBuilder) []messageCase {
 	t.Helper()
 	var out []messageCase
+	add := func(msg mldsaCoreMessage, signature *[]byte, legacy messageCase) {
+		out = append(out, legacy)
+		mldsa.addCore(t, msg, signature, legacy)
+	}
 
 	// 1. CapabilityListing — node-signed. Repeated Printers and GPUs with >=2
 	// elements each so the count-prefixed repeat encoding is exercised.
@@ -242,7 +245,7 @@ func genMessages(t *testing.T) []messageCase {
 			Seq:      42,
 		}
 		l.Sign(priv)
-		out = append(out, messageCase{
+		add(&l, &l.Signature, messageCase{
 			Name:         "CapabilityListing",
 			DomainTag:    "sohocloud/listing/v0",
 			Signer:       "node",
@@ -284,7 +287,7 @@ func genMessages(t *testing.T) []messageCase {
 			Seq:    43,
 		}
 		h.Sign(priv)
-		out = append(out, messageCase{
+		add(&h, &h.Signature, messageCase{
 			Name:         "Heartbeat",
 			DomainTag:    "sohocloud/heartbeat/v0",
 			Signer:       "node",
@@ -320,7 +323,7 @@ func genMessages(t *testing.T) []messageCase {
 			OfferedAt: tAt(fixedNanoC),
 		}
 		a.Sign(priv)
-		out = append(out, messageCase{
+		add(&a, &a.Signature, messageCase{
 			Name:         "Assignment",
 			DomainTag:    "sohocloud/assignment/v0",
 			Signer:       "coordinator",
@@ -360,7 +363,7 @@ func genMessages(t *testing.T) []messageCase {
 			DeclinedAt: tAt(fixedNanoD),
 		}
 		d.Sign(priv)
-		out = append(out, messageCase{
+		add(&d, &d.Signature, messageCase{
 			Name:         "Decline",
 			DomainTag:    "sohocloud/decline/v0",
 			Signer:       "node",
@@ -393,7 +396,7 @@ func genMessages(t *testing.T) []messageCase {
 			FinishedAt:     tAt(fixedNanoC),
 		}
 		r.Sign(priv)
-		out = append(out, messageCase{
+		add(&r, &r.Signature, messageCase{
 			Name:         "JobReport",
 			DomainTag:    "sohocloud/jobreport/v0",
 			Signer:       "node",
@@ -425,7 +428,7 @@ func genMessages(t *testing.T) []messageCase {
 			Seq:           5,
 		}
 		f.Sign(priv)
-		out = append(out, messageCase{
+		add(&f, &f.Signature, messageCase{
 			Name:         "FeeDeclaration",
 			DomainTag:    "sohocloud/fee/v0",
 			Signer:       "coordinator",
@@ -463,7 +466,7 @@ func genMessages(t *testing.T) []messageCase {
 			Seq:       3,
 		}
 		l.Sign(priv)
-		out = append(out, messageCase{
+		add(&l, &l.Signature, messageCase{
 			Name:         "StorageLease",
 			DomainTag:    "sohocloud/lease/v0",
 			Signer:       "coordinator",
@@ -499,7 +502,7 @@ func genMessages(t *testing.T) []messageCase {
 			DeclinedAt: tAt(fixedNanoD),
 		}
 		d.Sign(priv)
-		out = append(out, messageCase{
+		add(&d, &d.Signature, messageCase{
 			Name:         "LeaseDecline",
 			DomainTag:    "sohocloud/lease-decline/v0",
 			Signer:       "node",
@@ -527,7 +530,7 @@ func genMessages(t *testing.T) []messageCase {
 			ReleasedAt: tAt(fixedNanoB),
 		}
 		r.Sign(priv)
-		out = append(out, messageCase{
+		add(&r, &r.Signature, messageCase{
 			Name:         "LeaseRelease",
 			DomainTag:    "sohocloud/lease-release/v0",
 			Signer:       "node",
@@ -568,7 +571,7 @@ func genMessages(t *testing.T) []messageCase {
 			RespondedAt: tAt(fixedNanoC),
 		}
 		p.Sign(priv)
-		out = append(out, messageCase{
+		add(&p, &p.Signature, messageCase{
 			Name:         "ProofResponse",
 			DomainTag:    "sohocloud/proof/v0",
 			Signer:       "node",
@@ -604,7 +607,7 @@ func genMessages(t *testing.T) []messageCase {
 			Seq:          2,
 		}
 		k.Sign(oldPriv)
-		out = append(out, messageCase{
+		add(&k, &k.Signature, messageCase{
 			Name:         "KeyRotation",
 			DomainTag:    "sohocloud/node-rotate/v0",
 			Signer:       "node (current key)",
@@ -634,7 +637,7 @@ func genMessages(t *testing.T) []messageCase {
 			Seq:              5,
 		}
 		k.Sign(priv)
-		out = append(out, messageCase{
+		add(&k, &k.Signature, messageCase{
 			Name:         "KeyRevocation",
 			DomainTag:    "sohocloud/node-revoke/v0",
 			Signer:       "node (revoked key)",
@@ -689,7 +692,7 @@ func operatorRegistry() ([]ed25519.PrivateKey, map[int]operator.KeyRecord, []ope
 	return privs, km, keysJSON
 }
 
-func genOperatorMessages(t *testing.T) []operatorCase {
+func genOperatorMessages(t *testing.T, mldsa *mldsaVectorBuilder) []operatorCase {
 	t.Helper()
 	privs, km, keysJSON := operatorRegistry()
 	var out []operatorCase
@@ -713,7 +716,7 @@ func genOperatorMessages(t *testing.T) []operatorCase {
 		if err := tx.Verify(km); err != nil {
 			t.Fatalf("generated OperatorTransmission does not verify: %v", err)
 		}
-		out = append(out, operatorCase{
+		legacy := operatorCase{
 			Name:      "OperatorTransmission",
 			DomainTag: "sohocloud/operator/v0",
 			Signer:    "operator",
@@ -732,7 +735,10 @@ func genOperatorMessages(t *testing.T) []operatorCase {
 			CanonicalBytesHex: hexOf(tx.CanonicalBytes()),
 			Sig0Hex:           hexOf(tx.Sig0),
 			Sig1Hex:           hexOf(tx.Sig1),
-		})
+		}
+		out = append(out, legacy)
+		mldsa.addUpgrade(t, tx, legacy, km, privs)
+		mldsa.addOperator(t, &tx, &tx.Sig0, &tx.Sig1, legacy)
 	}
 
 	// 2. OperatorRotation — new key at index 4, authorized by indices 0 and 1.
@@ -752,7 +758,7 @@ func genOperatorMessages(t *testing.T) []operatorCase {
 		if err := r.Verify(km); err != nil {
 			t.Fatalf("generated OperatorRotation does not verify: %v", err)
 		}
-		out = append(out, operatorCase{
+		legacy := operatorCase{
 			Name:      "OperatorRotation",
 			DomainTag: "sohocloud/operator-rotate/v0",
 			Signer:    "operator",
@@ -773,7 +779,9 @@ func genOperatorMessages(t *testing.T) []operatorCase {
 			CanonicalBytesHex: hexOf(r.CanonicalBytes()),
 			Sig0Hex:           hexOf(r.Sig0),
 			Sig1Hex:           hexOf(r.Sig1),
-		})
+		}
+		out = append(out, legacy)
+		mldsa.addOperator(t, &r, &r.Sig0, &r.Sig1, legacy)
 	}
 
 	// 3. ConformanceResponse — challenge signed by indices 2 and 3.
@@ -788,7 +796,7 @@ func genOperatorMessages(t *testing.T) []operatorCase {
 		if err := c.Verify(km); err != nil {
 			t.Fatalf("generated ConformanceResponse does not verify: %v", err)
 		}
-		out = append(out, operatorCase{
+		legacy := operatorCase{
 			Name:      "ConformanceResponse",
 			DomainTag: "sohocloud/operator-conformance/v0",
 			Signer:    "operator",
@@ -805,7 +813,9 @@ func genOperatorMessages(t *testing.T) []operatorCase {
 			CanonicalBytesHex: hexOf(c.CanonicalBytes()),
 			Sig0Hex:           hexOf(c.Sig0),
 			Sig1Hex:           hexOf(c.Sig1),
-		})
+		}
+		out = append(out, legacy)
+		mldsa.addOperator(t, &c, &c.Sig0, &c.Sig1, legacy)
 	}
 
 	return out
@@ -813,12 +823,15 @@ func genOperatorMessages(t *testing.T) []operatorCase {
 
 func buildVectorFile(t *testing.T) vectorFile {
 	t.Helper()
+	mldsa := newMLDSAVectorBuilder(t)
+	messages := genMessages(t, mldsa)
+	operatorMessages := genOperatorMessages(t, mldsa)
 	return vectorFile{
 		Note: "sohocloud-protocol v0 (UNSTABLE) conformance vectors. Ground truth is " +
 			"produced by the reference Go canon and message encoders. A foreign " +
-			"implementer bootstraps from `primitives`, validates the six core " +
-			"messages against `messages`, and validates the Layer-C operator " +
-			"messages (2-of-7, two signatures each) against `operator_messages`. " +
+			"implementer bootstraps from `primitives`, checks Ed25519 in " +
+			"`messages` and `operator_messages`, and checks ML-DSA-65 and its " +
+			"Ed25519 keyset upgrade in `mldsa65`. " +
 			"All hex is lowercase. Regenerate via `go test ./vectors -update` after " +
 			"an intentional change.",
 		Encoding: encodingDoc{
@@ -832,8 +845,9 @@ func buildVectorFile(t *testing.T) vectorFile {
 			Domain: "each message's canonical bytes begin with its domain-tag encoded as a string",
 		},
 		Primitives:       genPrimitives(),
-		Messages:         genMessages(t),
-		OperatorMessages: genOperatorMessages(t),
+		Messages:         messages,
+		OperatorMessages: operatorMessages,
+		MLDSA65:          mldsa.vectors,
 	}
 }
 
@@ -1079,7 +1093,7 @@ func TestOperatorVectorSignaturesVerify(t *testing.T) {
 func mustUnmarshal(t *testing.T, raw json.RawMessage, v any) {
 	t.Helper()
 	if err := json.Unmarshal(raw, v); err != nil {
-		t.Fatalf("unmarshal operator fields: %v", err)
+		t.Fatalf("unmarshal vector fields: %v", err)
 	}
 }
 

@@ -471,12 +471,20 @@ JSON first.
   `sig1_hex`, BOTH taken over the SAME `canonical_bytes_hex`. A conformant
   implementation reproduces `canonical_bytes_hex` from the §11 field order and
   verifies both signatures at their indices.
+- **`mldsa65`** — `keys` lists seven fixture keys with the same metadata as
+  the operator registry above. `messages` contains the fifteen §12 cases,
+  each with its domain tag, input fields, canonical bytes, and one core
+  or two operator signatures. Each signature's `key_index` resolves in
+  `mldsa65.keys`. For operator messages the signatures follow `Idx0` and
+  `Idx1` in that order. `keyset_upgrade` contains the §12.1 preimage and
+  both outgoing Ed25519 signatures. Its `ReplacementKeyIndices` lists the
+  new public keys in replacement order from `mldsa65.keys`. The outgoing
+  signing indices resolve in the Ed25519 operator's `operator_messages` registry.
 
   > **Field order trap.** Each message's `fields` object lists keys in
   > **alphabetical order for readability, NOT canonical order.** Canonical order
-  > comes ONLY from the `Order:` clause of that message in §4. An implementer who
-  > encodes fields in the JSON key order will produce wrong bytes and signatures
-  > that do not verify.
+  > comes from the message's specified field order in §§4, 11 and 12.
+  > Encoding in JSON key order can produce bytes that fail verification.
 
 ### 10.2 How to use the fixture
 
@@ -487,15 +495,22 @@ JSON first.
    `signature_hex` against `public_key_hex` over your independently derived bytes.
    Signature verification over your OWN bytes is the strongest cross-check: it can
    only pass if your bytes are identical to the reference generator's.
+3. For each §11 operator message, rebuild the canonical bytes and verify both
+   signatures with their registered keys.
+4. Repeat for the §12 messages using the ML-DSA-65 domain tags and keys, then
+   rebuild the §12.1 upgrade payload and verify both outgoing Ed25519 signatures.
 
-The reference test lives in `vectors/vectors_test.go`. It regenerates every
-vector from the current code and asserts byte-for-byte equality with the
-committed JSON, so a drift between code and fixture fails the build; it also
-re-parses the committed file and verifies every signature. Regenerate
-intentionally with `go test ./vectors -update` (or the
-`SOHOCLOUD_UPDATE_VECTORS` env var). All vectors use fixed byte-fill seeds and
-hardcoded timestamps — there is no `crypto/rand` and no `time.Now()`, so the
-output is fully deterministic.
+The Go golden tests compare the regenerated vectors byte-for-byte with the
+committed JSON and exercise signature verification. The ML-DSA-65 fixture uses
+deterministic test signatures from fixed seeds. The Go tests also verify that
+the reference signers' hedged signatures cover those same canonical bytes.
+Regenerate intentional changes with `go test ./vectors -update` or the
+`SOHOCLOUD_UPDATE_VECTORS` environment variable.
+
+The independent Python reproducer rebuilds both suites' canonical bytes and
+the upgrade preimage. It verifies Ed25519 signatures, including the upgrade
+authorization. Independent verification of the ML-DSA-65 signatures is an
+open conformance item.
 
 ### 10.3 Worked example: a `Heartbeat`, byte by byte
 

@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
 """
-Independent reproduction of sohocloud-protocol v0 canonical byte encoding.
+Independent reproduction of canonical signing bytes from SPEC §§3, 4, 11 and 12.
 
-Written from SPEC.md (SS3 canonical encoding, SS4 message field orders) and the
-INPUT field values in testdata/vectors.json ALONE. No Go source was consulted.
-
-Standard library only. Hand-rolled uvarint, big-endian int64/uint64, UnixNano
-time. Verifies each committed canonical_bytes_hex byte-for-byte, and (if a
-pure-python ed25519 is provided below) verifies signatures over the
-independently derived bytes against public_key_hex.
+The Python standard library is enough to reproduce the canonical bytes for
+both suites and verify the Ed25519 signatures, including the keyset upgrade.
+ML-DSA-65 signatures are verified by the Go golden test.
 """
 
 import sys
@@ -90,9 +86,9 @@ def enc_domain(tag: str) -> bytes:
 # --------------------------------------------------------------------------
 
 
-def canon_capability_listing(f) -> bytes:
+def canon_capability_listing(f, suffix="/v0") -> bytes:
     out = bytearray()
-    out += enc_domain("sohocloud/listing/v0")
+    out += enc_domain("sohocloud/listing" + suffix)
     out += enc_string(f["NodeID"])
     out += enc_string(f["Class"])
     printers = f["Printers"]
@@ -120,18 +116,18 @@ def canon_capability_listing(f) -> bytes:
     return bytes(out)
 
 
-def canon_heartbeat(f) -> bytes:
+def canon_heartbeat(f, suffix="/v0") -> bytes:
     out = bytearray()
-    out += enc_domain("sohocloud/heartbeat/v0")
+    out += enc_domain("sohocloud/heartbeat" + suffix)
     out += enc_string(f["NodeID"])
     out += enc_time(f["_SentAtNanos"])
     out += enc_uint64(f["Seq"])
     return bytes(out)
 
 
-def canon_assignment(f) -> bytes:
+def canon_assignment(f, suffix="/v0") -> bytes:
     out = bytearray()
-    out += enc_domain("sohocloud/assignment/v0")
+    out += enc_domain("sohocloud/assignment" + suffix)
     out += enc_string(f["JobID"])
     out += enc_string(f["NodeID"])
     spec = f["Spec"]
@@ -151,9 +147,9 @@ def canon_assignment(f) -> bytes:
     return bytes(out)
 
 
-def canon_decline(f) -> bytes:
+def canon_decline(f, suffix="/v0") -> bytes:
     out = bytearray()
-    out += enc_domain("sohocloud/decline/v0")
+    out += enc_domain("sohocloud/decline" + suffix)
     out += enc_string(f["JobID"])
     out += enc_string(f["NodeID"])
     out += enc_string(f["Reason"])
@@ -161,9 +157,9 @@ def canon_decline(f) -> bytes:
     return bytes(out)
 
 
-def canon_jobreport(f) -> bytes:
+def canon_jobreport(f, suffix="/v0") -> bytes:
     out = bytearray()
-    out += enc_domain("sohocloud/jobreport/v0")
+    out += enc_domain("sohocloud/jobreport" + suffix)
     out += enc_string(f["JobID"])
     out += enc_string(f["NodeID"])
     out += enc_int64(f["ExitCode"])
@@ -174,9 +170,9 @@ def canon_jobreport(f) -> bytes:
     return bytes(out)
 
 
-def canon_feedeclaration(f) -> bytes:
+def canon_feedeclaration(f, suffix="/v0") -> bytes:
     out = bytearray()
-    out += enc_domain("sohocloud/fee/v0")
+    out += enc_domain("sohocloud/fee" + suffix)
     out += enc_string(f["CoordinatorID"])
     out += enc_int64(f["ContributorShareBps"])
     out += enc_int64(f["PlatformFeeBps"])
@@ -185,9 +181,9 @@ def canon_feedeclaration(f) -> bytes:
     return bytes(out)
 
 
-def canon_storage_lease(f) -> bytes:
+def canon_storage_lease(f, suffix="/v0") -> bytes:
     out = bytearray()
-    out += enc_domain("sohocloud/lease/v0")
+    out += enc_domain("sohocloud/lease" + suffix)
     out += enc_string(f["LeaseID"])
     out += enc_string(f["NodeID"])
     out += enc_bytes(bytes.fromhex(f["ShardRef"]))
@@ -201,9 +197,9 @@ def canon_storage_lease(f) -> bytes:
     return bytes(out)
 
 
-def canon_lease_decline(f) -> bytes:
+def canon_lease_decline(f, suffix="/v0") -> bytes:
     out = bytearray()
-    out += enc_domain("sohocloud/lease-decline/v0")
+    out += enc_domain("sohocloud/lease-decline" + suffix)
     out += enc_string(f["LeaseID"])
     out += enc_string(f["NodeID"])
     out += enc_string(f["Reason"])
@@ -211,18 +207,18 @@ def canon_lease_decline(f) -> bytes:
     return bytes(out)
 
 
-def canon_lease_release(f) -> bytes:
+def canon_lease_release(f, suffix="/v0") -> bytes:
     out = bytearray()
-    out += enc_domain("sohocloud/lease-release/v0")
+    out += enc_domain("sohocloud/lease-release" + suffix)
     out += enc_string(f["LeaseID"])
     out += enc_string(f["NodeID"])
     out += enc_time(f["_ReleasedAtNanos"])
     return bytes(out)
 
 
-def canon_proof_response(f) -> bytes:
+def canon_proof_response(f, suffix="/v0") -> bytes:
     out = bytearray()
-    out += enc_domain("sohocloud/proof/v0")
+    out += enc_domain("sohocloud/proof" + suffix)
     out += enc_string(f["LeaseID"])
     out += enc_string(f["NodeID"])
     out += enc_int64(f["Offset"])
@@ -233,9 +229,9 @@ def canon_proof_response(f) -> bytes:
     return bytes(out)
 
 
-def canon_key_rotation(f) -> bytes:
+def canon_key_rotation(f, suffix="/v0") -> bytes:
     out = bytearray()
-    out += enc_domain("sohocloud/node-rotate/v0")
+    out += enc_domain("sohocloud/node-rotate" + suffix)
     out += enc_string(f["NodeID"])
     out += enc_bytes(bytes.fromhex(f["NewPublicKey"]))
     out += enc_string(f["Algo"])
@@ -244,9 +240,9 @@ def canon_key_rotation(f) -> bytes:
     return bytes(out)
 
 
-def canon_key_revocation(f) -> bytes:
+def canon_key_revocation(f, suffix="/v0") -> bytes:
     out = bytearray()
-    out += enc_domain("sohocloud/node-revoke/v0")
+    out += enc_domain("sohocloud/node-revoke" + suffix)
     out += enc_string(f["NodeID"])
     out += enc_bytes(bytes.fromhex(f["RevokedPublicKey"]))
     out += enc_time(f["_RevokedAtNanos"])
@@ -260,10 +256,13 @@ def canon_key_revocation(f) -> bytes:
 # --------------------------------------------------------------------------
 
 
-def canon_operator_transmission(f) -> bytes:
+def canon_operator_transmission(f, suffix="/v0") -> bytes:
+    return enc_domain("sohocloud/operator" + suffix) + operator_transmission_fields(f)
+
+
+def operator_transmission_fields(f) -> bytes:
     # SS11.1 Order: OperatorID, Ts, Nonce, Seq, Algo, Idx0, Idx1.
     out = bytearray()
-    out += enc_domain("sohocloud/operator/v0")
     out += enc_string(f["OperatorID"])
     out += enc_int64(f["_TsNanos"])
     out += enc_bytes(bytes.fromhex(f["Nonce"]))
@@ -274,11 +273,11 @@ def canon_operator_transmission(f) -> bytes:
     return bytes(out)
 
 
-def canon_operator_rotation(f) -> bytes:
+def canon_operator_rotation(f, suffix="/v0") -> bytes:
     # SS11.2 Order: OperatorID, KeyIndex, NewPublicKey, Algo, Ts, Nonce, Seq,
     # Idx0, Idx1.
     out = bytearray()
-    out += enc_domain("sohocloud/operator-rotate/v0")
+    out += enc_domain("sohocloud/operator-rotate" + suffix)
     out += enc_string(f["OperatorID"])
     out += enc_uint64(f["KeyIndex"])
     out += enc_bytes(bytes.fromhex(f["NewPublicKey"]))
@@ -291,10 +290,10 @@ def canon_operator_rotation(f) -> bytes:
     return bytes(out)
 
 
-def canon_conformance_response(f) -> bytes:
+def canon_conformance_response(f, suffix="/v0") -> bytes:
     # SS11.3 Order: OperatorID, Challenge, Algo, Idx0, Idx1.
     out = bytearray()
-    out += enc_domain("sohocloud/operator-conformance/v0")
+    out += enc_domain("sohocloud/operator-conformance" + suffix)
     out += enc_string(f["OperatorID"])
     out += enc_bytes(bytes.fromhex(f["Challenge"]))
     out += enc_string(f["Algo"])
@@ -505,6 +504,52 @@ def check_primitives(prims):
     return results
 
 
+def check_mldsa_vectors(v):
+    suite = v.get("mldsa65")
+    if suite is None:
+        return [("ML-DSA-65 suite is present", False)]
+    messages = suite["messages"]
+    expected_names = ENCODERS.keys() | OPERATOR_ENCODERS.keys()
+    names = [m["name"] for m in messages]
+    if len(names) != len(expected_names) or set(names) != expected_names:
+        return [("ML-DSA-65 suite has one vector per core/operator message", False)]
+
+    results = []
+    for m in messages:
+        name = m["name"]
+        if name in ENCODERS:
+            fields = prepare_fields(name, m["fields"])
+            got = ENCODERS[name](fields, "/v1-mldsa")
+        else:
+            fields = prepare_operator_fields(name, m["fields"])
+            got = OPERATOR_ENCODERS[name](fields, "/v1-mldsa")
+        ok = got.hex() == m["canonical_bytes_hex"] and got.startswith(enc_domain(m["domain_tag"]))
+        results.append((name, ok))
+
+    upgrade = suite["keyset_upgrade"]
+    fields = prepare_operator_fields(upgrade["name"], upgrade["fields"])
+    keys = {k["index"]: bytes.fromhex(k["public_key_hex"]) for k in suite["keys"]}
+    indices = fields["ReplacementKeyIndices"]
+    domain = "sohocloud/operator-keyset-upgrade/v1"
+    payload = enc_domain(domain) + operator_transmission_fields(fields)
+    payload += enc_string(fields["CoordinatorID"]) + enc_string("ml-dsa-65")
+    payload += uvarint(len(indices)) + b"".join(enc_bytes(keys[index]) for index in indices)
+    ok = (len(indices) == 7 and len(set(indices)) == 7
+          and domain == upgrade["domain_tag"] and payload.hex() == upgrade["canonical_bytes_hex"])
+    results.append(("OperatorKeysetUpgrade", ok))
+
+    current = next(m for m in v["operator_messages"] if m["name"] == "OperatorTransmission"
+                   and m["fields"]["OperatorID"] == fields["OperatorID"])
+    outgoing = {k["index"]: bytes.fromhex(k["public_key_hex"]) for k in current["keys"]}
+    sigs = upgrade["signatures"]
+    idx0, idx1 = fields["Idx0"], fields["Idx1"]
+    ok = (idx0 != idx1 and [s["key_index"] for s in sigs] == [idx0, idx1]
+          and all(ed25519_verify(outgoing[s["key_index"]], payload, bytes.fromhex(s["signature_hex"]))
+                  for s in sigs))
+    results.append(("OperatorKeysetUpgrade both outgoing Ed25519 signatures", ok))
+    return results
+
+
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     with open(os.path.join(here, "vectors.json"), encoding="utf-8") as fh:
@@ -582,6 +627,13 @@ def main():
             if not ok:
                 all_ok = False
             print(f"[{'OK' if ok else 'FAIL'}] {name} both 2-of-7 sigs verify over derived bytes")
+
+    print("\n=== ML-DSA-65 CANONICAL BYTES AND ED25519 UPGRADE SIGNATURES ===")
+    for label, ok in check_mldsa_vectors(v):
+        total += 1
+        if not ok:
+            all_ok = False
+        print(f"[{'OK' if ok else 'FAIL'}] {label}")
 
     print(f"\nTOTAL CHECKS: {total}  RESULT: {'ALL MATCH' if all_ok else 'MISMATCH'}")
     return 0 if all_ok else 1
