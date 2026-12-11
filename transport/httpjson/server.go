@@ -1,16 +1,21 @@
 package httpjson
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 
 	"github.com/NTARI-RAND/sohocloud-protocol/coordinator"
 	"github.com/NTARI-RAND/sohocloud-protocol/identity"
 )
 
+const maxRequestBytes = 1 << 20
+
 // Handler adapts a coordinator.Coordinator to an http.Handler speaking the
-// reference HTTP+JSON transport.
+// reference HTTP+JSON transport. It limits POST bodies to 1 MiB.
 //
 // SPIFFE identity binding is expected to be applied by middleware in front of
 // this handler — SoHoLINK already enforces the canonical /node/<id> binding
@@ -82,7 +87,23 @@ func post[T any](call func(context.Context, T) error) http.HandlerFunc {
 }
 
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+	const tooLarge = "request body exceeds 1 MiB"
+	if r.ContentLength > maxRequestBytes {
+		http.Error(w, tooLarge, http.StatusRequestEntityTooLarge)
+		return false
+	}
+	// Read the bounded body before decoding so the limit includes any bytes
+	// after the first JSON value, even without Content-Length.
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBytes))
+	var sizeError *http.MaxBytesError
+	if errors.As(err, &sizeError) {
+		http.Error(w, tooLarge, http.StatusRequestEntityTooLarge)
+		return false
+	}
+	if err == nil {
+		err = json.NewDecoder(bytes.NewReader(data)).Decode(v)
+	}
+	if err != nil {
 		http.Error(w, "bad json: "+err.Error(), http.StatusBadRequest)
 		return false
 	}

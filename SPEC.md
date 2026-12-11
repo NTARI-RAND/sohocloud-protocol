@@ -111,8 +111,11 @@ Primitives, in the exact order fields are listed for each message in §4:
   The reference encoder enforces this: `canon.Buffer.Time` appends nothing and
   latches `canon.ErrTimeOutOfRange` (retrievable via `Buffer.Err()`) instead of
   emitting a wrapped value, so two instants ~584 years apart can never alias to
-  identical bytes. A producer MUST reject via `canon.ValidTime` before signing;
-  a verifier/decoder MUST reject a message whose timestamp fails it.
+  identical bytes. A producer MUST reject any out-of-range instant before
+  signing. A verifier MUST reject any out-of-range instant before checking the
+  signature. The reference implementation uses `canon.ValidTime` for both
+  checks. Go's zero `time.Time` (year 1) is outside the range. The Unix epoch
+  (zero Unix nanoseconds) is within it.
 - **repeated field** — an unsigned LEB128 varint *count* (the number of elements)
   encoded FIRST, then each element's fields encoded in order, fully inline, using
   the normal primitive rules above. A repeated element that is itself a string is
@@ -399,7 +402,49 @@ GET  /v0/fees                                   -> 200 FeeDeclaration
 ```
 
 SPIFFE binding (§2) is applied by middleware in front of the handler; the
-reference handler wires routes and JSON only and is not the authenticator.
+reference handler routes and decodes JSON. It delegates signed-message
+verification, including timestamp validation under §3, to the coordinator's
+implementation. JSON decoding alone does not validate the signature or its
+signed timestamps.
+
+The reference handler caps POST bodies at 1 MiB (1,048,576 bytes). Requests that
+exceed the cap receive HTTP 413 before coordinator dispatch, including bodies
+with no declared length and bytes after the first JSON value. This is a local
+limit of the reference HTTP+JSON handler.
+
+### 7.1 Successful response framing and local byte budgets
+
+An HTTP+JSON coordinator MUST send exactly one complete JSON value in each
+successful `PollJobs` or `Fees` response. Only JSON whitespace (space, tab,
+carriage return, line feed) may follow that value before EOF.
+
+For responses decoded as JSON (`PollJobs` and `Fees`), the reference client
+MUST accept exactly one complete JSON value followed only by JSON whitespace
+(space, tab, carriage return, line feed) and EOF. It MUST reject a second value,
+trailing junk, an empty body, or a read failure, without returning a partial
+result. Unknown object fields remain accepted. The declared JSON shapes above
+and canonical signing bytes are unchanged. Successful no-content operations
+continue to ignore response content unless a byte budget is configured.
+
+`httpjson.Client.MaxResponseBytes` is an optional local success-body byte budget:
+zero preserves unbounded response size; a positive value bounds every successful
+response, including ignored content from no-content operations. A negative value
+MUST fail before sending a request. This is not a consensus-wide size or job-count
+maximum. Deployments choose a budget appropriate to their workloads.
+
+With a positive budget, the client MUST detect overflow before JSON decoding,
+including extra bytes after a valid value and unknown-length/chunked bodies.
+It MUST read no more than the budget plus one detection byte at the application
+body boundary, and MUST reject a declared Content-Length exceeding the budget
+without reading the body. Read failures MUST fail the operation. The body MUST
+close on every response path; request-context cancellation remains effective.
+A size failure does not establish whether a coordinator applied a prior request,
+so the client adds no retries. The existing 4096-byte diagnostic limit for
+non-success responses is unchanged.
+
+Strict framing changes response acceptance for every caller, including callers
+using the zero-value budget. Rollout requires a new published module tag and
+coordinated Cloudy/SoHoLINK consumer updates; existing tags remain immutable.
 
 ---
 

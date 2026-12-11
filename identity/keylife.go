@@ -56,7 +56,12 @@ func (k KeyRotation) CanonicalBytes() []byte {
 }
 
 // Sign sets Signature using the node's OLD (current) private key.
+// If a timestamp is out of range, Sign clears Signature instead.
 func (k *KeyRotation) Sign(priv ed25519.PrivateKey) {
+	if !canon.ValidTime(k.RotatedAt) {
+		k.Signature = nil
+		return
+	}
 	k.Signature = ed25519.Sign(priv, k.CanonicalBytes())
 }
 
@@ -86,7 +91,12 @@ func (k KeyRevocation) CanonicalBytes() []byte {
 }
 
 // Sign sets Signature using the private half of the key being revoked.
+// If a timestamp is out of range, Sign clears Signature instead.
 func (k *KeyRevocation) Sign(priv ed25519.PrivateKey) {
+	if !canon.ValidTime(k.RevokedAt) {
+		k.Signature = nil
+		return
+	}
 	k.Signature = ed25519.Sign(priv, k.CanonicalBytes())
 }
 

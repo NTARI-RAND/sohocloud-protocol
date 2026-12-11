@@ -37,6 +37,9 @@ func FuzzVerifySig(f *testing.F) {
 		if err != nil {
 			f.Fatal(err)
 		}
+		if !VerifySig(pub, payload, sig) {
+			f.Fatal("golden vector did not verify")
+		}
 		f.Add(pub, payload, sig)
 	}
 	f.Add([]byte{}, []byte{}, []byte{})
@@ -48,6 +51,7 @@ func FuzzVerifySig(f *testing.F) {
 			}
 			return
 		}
+		// For well-sized inputs the helper must agree with the Ed25519 verifier.
 		if want := ed25519.Verify(pub, payload, sig); got != want {
 			t.Fatalf("signature result %v, want %v", got, want)
 		}

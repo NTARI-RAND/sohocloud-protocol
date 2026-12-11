@@ -48,7 +48,12 @@ func (f FeeDeclaration) CanonicalBytes() []byte {
 }
 
 // Sign sets Signature using the coordinator's private key.
+// If a timestamp is out of range, Sign clears Signature instead.
 func (f *FeeDeclaration) Sign(priv ed25519.PrivateKey) {
+	if !canon.ValidTime(f.EffectiveAt) {
+		f.Signature = nil
+		return
+	}
 	f.Signature = ed25519.Sign(priv, f.CanonicalBytes())
 }
 

@@ -3,6 +3,7 @@ package httpjson_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -204,4 +205,43 @@ func coordinatorErrorRequest(route string) (string, string) {
 		path += "?node_id=node-1"
 	}
 	return method, path
+}
+
+func TestHandlerLimitsPOSTBodies(t *testing.T) {
+	const limit = 1 << 20
+	for _, route := range []string{"listing", "heartbeat", "decline", "report"} {
+		for _, tc := range []struct {
+			name          string
+			size          int
+			contentLength int64
+			status        int
+			bytesRead     int
+		}{
+			{"exact budget", limit, limit, http.StatusNoContent, limit},
+			{"declared overflow", limit + 1, limit + 1, http.StatusRequestEntityTooLarge, 0},
+			{"streamed overflow after JSON", limit + 2, -1, http.StatusRequestEntityTooLarge, limit + 1},
+		} {
+			t.Run(route+"/"+tc.name, func(t *testing.T) {
+				body := &countedReader{Reader: io.MultiReader(strings.NewReader("{}"), strings.NewReader(strings.Repeat(" ", tc.size-2)))}
+				req := httptest.NewRequest(http.MethodPost, "/v0/"+route, body)
+				req.ContentLength = tc.contentLength
+				response := httptest.NewRecorder()
+				coord := &recordingCoordinator{}
+				httpjson.Handler(coord).ServeHTTP(response, req)
+				if response.Code != tc.status {
+					t.Fatalf("response = %d, want %d", response.Code, tc.status)
+				}
+				if body.bytes != tc.bytesRead {
+					t.Errorf("read %d request bytes, want %d", body.bytes, tc.bytesRead)
+				}
+				if tc.status == http.StatusNoContent {
+					if coord.calls != 1 || coord.method != route {
+						t.Fatalf("coordinator calls = %d (%s), want one %s", coord.calls, coord.method, route)
+					}
+				} else if coord.calls != 0 {
+					t.Fatalf("oversized request reached coordinator %d times", coord.calls)
+				}
+			})
+		}
+	}
 }

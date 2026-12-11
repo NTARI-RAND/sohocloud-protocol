@@ -131,7 +131,12 @@ func (l CapabilityListing) CanonicalBytes() []byte {
 }
 
 // Sign sets Signature using the node's private key.
+// If a timestamp is out of range, Sign clears Signature instead.
 func (l *CapabilityListing) Sign(priv ed25519.PrivateKey) {
+	if !canon.ValidTime(l.IssuedAt) {
+		l.Signature = nil
+		return
+	}
 	l.Signature = ed25519.Sign(priv, l.CanonicalBytes())
 }
 
