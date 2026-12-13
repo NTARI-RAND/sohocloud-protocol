@@ -145,8 +145,7 @@ func (l *CapabilityListing) Sign(priv ed25519.PrivateKey) {
 // pub is the node's public key, resolved out-of-band by the coordinator; the
 // protocol does not distribute keys.
 func (l CapabilityListing) Verify(pub ed25519.PublicKey) bool {
-	return canon.ValidTime(l.IssuedAt) &&
-		canon.VerifySig(pub, l.CanonicalBytes(), l.Signature)
+	return l.VerifyWith(signature.Ed25519, pub)
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
@@ -161,6 +160,11 @@ func (l *CapabilityListing) SignMLDSA65(key *mldsa.PrivateKey) error {
 
 // VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
 func (l CapabilityListing) VerifyMLDSA65(pub []byte) bool {
+	return l.VerifyWith(signature.MLDSA65, pub)
+}
+
+// VerifyWith verifies using the algorithm and public key from the trusted registry.
+func (l CapabilityListing) VerifyWith(algorithm string, pub []byte) bool {
 	return canon.ValidTime(l.IssuedAt) &&
-		signature.Verify(signature.MLDSA65, pub, l.canonicalBytes(signature.MLDSA65), l.Signature)
+		signature.Verify(algorithm, pub, l.canonicalBytes(algorithm), l.Signature)
 }

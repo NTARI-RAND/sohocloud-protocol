@@ -44,8 +44,7 @@ func (h *Heartbeat) Sign(priv ed25519.PrivateKey) {
 // Verify reports whether Signature is a valid node signature over the
 // heartbeat. pub is the node's public key, resolved out-of-band.
 func (h Heartbeat) Verify(pub ed25519.PublicKey) bool {
-	return canon.ValidTime(h.SentAt) &&
-		canon.VerifySig(pub, h.CanonicalBytes(), h.Signature)
+	return h.VerifyWith(signature.Ed25519, pub)
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
@@ -60,6 +59,11 @@ func (h *Heartbeat) SignMLDSA65(key *mldsa.PrivateKey) error {
 
 // VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
 func (h Heartbeat) VerifyMLDSA65(pub []byte) bool {
+	return h.VerifyWith(signature.MLDSA65, pub)
+}
+
+// VerifyWith verifies using the algorithm and public key from the trusted registry.
+func (h Heartbeat) VerifyWith(algorithm string, pub []byte) bool {
 	return canon.ValidTime(h.SentAt) &&
-		signature.Verify(signature.MLDSA65, pub, h.canonicalBytes(signature.MLDSA65), h.Signature)
+		signature.Verify(algorithm, pub, h.canonicalBytes(algorithm), h.Signature)
 }

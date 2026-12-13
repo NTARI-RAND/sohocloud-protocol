@@ -74,10 +74,7 @@ func (k *KeyRotation) Sign(priv ed25519.PrivateKey) {
 // malformed key to ed25519.Verify and panic. Validating the successor here is
 // the same discipline the operator rotation path already applies.
 func (k KeyRotation) Verify(currentPub ed25519.PublicKey) bool {
-	return canon.ValidTime(k.RotatedAt) &&
-		k.Algo == "ed25519" &&
-		len(k.NewPublicKey) == ed25519.PublicKeySize &&
-		canon.VerifySig(currentPub, k.CanonicalBytes(), k.Signature)
+	return k.VerifyWith(signature.Ed25519, currentPub)
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
@@ -92,10 +89,15 @@ func (k *KeyRotation) SignMLDSA65(key *mldsa.PrivateKey) error {
 
 // VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
 func (k KeyRotation) VerifyMLDSA65(currentPub []byte) bool {
+	return k.VerifyWith(signature.MLDSA65, currentPub)
+}
+
+// VerifyWith verifies using the algorithm and public key from the trusted registry.
+func (k KeyRotation) VerifyWith(algorithm string, currentPub []byte) bool {
 	return canon.ValidTime(k.RotatedAt) &&
-		k.Algo == signature.MLDSA65 &&
+		k.Algo == algorithm &&
 		signature.ValidPublicKey(k.Algo, k.NewPublicKey) &&
-		signature.Verify(signature.MLDSA65, currentPub, k.canonicalBytes(signature.MLDSA65), k.Signature)
+		signature.Verify(algorithm, currentPub, k.canonicalBytes(algorithm), k.Signature)
 }
 
 // CanonicalBytes returns the deterministic signing payload, Signature
@@ -131,10 +133,7 @@ func (k *KeyRevocation) Sign(priv ed25519.PrivateKey) {
 // is rejected. A revocation is only ever honored against the key it actually
 // kills.
 func (k KeyRevocation) Verify(trustedPub ed25519.PublicKey) bool {
-	return canon.ValidTime(k.RevokedAt) &&
-		len(k.RevokedPublicKey) == ed25519.PublicKeySize &&
-		bytes.Equal(k.RevokedPublicKey, trustedPub) &&
-		canon.VerifySig(k.RevokedPublicKey, k.CanonicalBytes(), k.Signature)
+	return k.VerifyWith(signature.Ed25519, trustedPub)
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
@@ -149,7 +148,12 @@ func (k *KeyRevocation) SignMLDSA65(key *mldsa.PrivateKey) error {
 
 // VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
 func (k KeyRevocation) VerifyMLDSA65(trustedPub []byte) bool {
+	return k.VerifyWith(signature.MLDSA65, trustedPub)
+}
+
+// VerifyWith verifies using the algorithm and public key from the trusted registry.
+func (k KeyRevocation) VerifyWith(algorithm string, trustedPub []byte) bool {
 	return canon.ValidTime(k.RevokedAt) &&
 		bytes.Equal(k.RevokedPublicKey, trustedPub) &&
-		signature.Verify(signature.MLDSA65, trustedPub, k.canonicalBytes(signature.MLDSA65), k.Signature)
+		signature.Verify(algorithm, trustedPub, k.canonicalBytes(algorithm), k.Signature)
 }

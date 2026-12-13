@@ -181,8 +181,7 @@ func (l *StorageLease) Sign(priv ed25519.PrivateKey) {
 
 // Verify reports whether Signature is a valid coordinator signature.
 func (l StorageLease) Verify(pub ed25519.PublicKey) bool {
-	return canon.ValidTime(l.IssuedAt) && canon.ValidTime(l.ExpiresAt) &&
-		canon.VerifySig(pub, l.CanonicalBytes(), l.Signature)
+	return l.VerifyWith(signature.Ed25519, pub)
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
@@ -197,8 +196,13 @@ func (l *StorageLease) SignMLDSA65(key *mldsa.PrivateKey) error {
 
 // VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
 func (l StorageLease) VerifyMLDSA65(pub []byte) bool {
+	return l.VerifyWith(signature.MLDSA65, pub)
+}
+
+// VerifyWith verifies using the algorithm and public key from the trusted registry.
+func (l StorageLease) VerifyWith(algorithm string, pub []byte) bool {
 	return canon.ValidTime(l.IssuedAt) && canon.ValidTime(l.ExpiresAt) &&
-		signature.Verify(signature.MLDSA65, pub, l.canonicalBytes(signature.MLDSA65), l.Signature)
+		signature.Verify(algorithm, pub, l.canonicalBytes(algorithm), l.Signature)
 }
 
 // CanonicalBytes for the decline (SPEC.md §4.8).
@@ -222,8 +226,7 @@ func (d *LeaseDecline) Sign(priv ed25519.PrivateKey) {
 
 // Verify reports whether Signature is a valid node signature.
 func (d LeaseDecline) Verify(pub ed25519.PublicKey) bool {
-	return canon.ValidTime(d.DeclinedAt) &&
-		canon.VerifySig(pub, d.CanonicalBytes(), d.Signature)
+	return d.VerifyWith(signature.Ed25519, pub)
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
@@ -238,8 +241,13 @@ func (d *LeaseDecline) SignMLDSA65(key *mldsa.PrivateKey) error {
 
 // VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
 func (d LeaseDecline) VerifyMLDSA65(pub []byte) bool {
+	return d.VerifyWith(signature.MLDSA65, pub)
+}
+
+// VerifyWith verifies using the algorithm and public key from the trusted registry.
+func (d LeaseDecline) VerifyWith(algorithm string, pub []byte) bool {
 	return canon.ValidTime(d.DeclinedAt) &&
-		signature.Verify(signature.MLDSA65, pub, d.canonicalBytes(signature.MLDSA65), d.Signature)
+		signature.Verify(algorithm, pub, d.canonicalBytes(algorithm), d.Signature)
 }
 
 // CanonicalBytes for the release (SPEC.md §4.9).
@@ -262,8 +270,7 @@ func (r *LeaseRelease) Sign(priv ed25519.PrivateKey) {
 
 // Verify reports whether Signature is a valid node signature.
 func (r LeaseRelease) Verify(pub ed25519.PublicKey) bool {
-	return canon.ValidTime(r.ReleasedAt) &&
-		canon.VerifySig(pub, r.CanonicalBytes(), r.Signature)
+	return r.VerifyWith(signature.Ed25519, pub)
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
@@ -278,8 +285,13 @@ func (r *LeaseRelease) SignMLDSA65(key *mldsa.PrivateKey) error {
 
 // VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
 func (r LeaseRelease) VerifyMLDSA65(pub []byte) bool {
+	return r.VerifyWith(signature.MLDSA65, pub)
+}
+
+// VerifyWith verifies using the algorithm and public key from the trusted registry.
+func (r LeaseRelease) VerifyWith(algorithm string, pub []byte) bool {
 	return canon.ValidTime(r.ReleasedAt) &&
-		signature.Verify(signature.MLDSA65, pub, r.canonicalBytes(signature.MLDSA65), r.Signature)
+		signature.Verify(algorithm, pub, r.canonicalBytes(algorithm), r.Signature)
 }
 
 // CanonicalBytes for the proof response (SPEC.md §4.10).
@@ -306,8 +318,7 @@ func (p *ProofResponse) Sign(priv ed25519.PrivateKey) {
 
 // Verify reports whether Signature is a valid node signature.
 func (p ProofResponse) Verify(pub ed25519.PublicKey) bool {
-	return canon.ValidTime(p.RespondedAt) &&
-		canon.VerifySig(pub, p.CanonicalBytes(), p.Signature)
+	return p.VerifyWith(signature.Ed25519, pub)
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
@@ -322,6 +333,11 @@ func (p *ProofResponse) SignMLDSA65(key *mldsa.PrivateKey) error {
 
 // VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
 func (p ProofResponse) VerifyMLDSA65(pub []byte) bool {
+	return p.VerifyWith(signature.MLDSA65, pub)
+}
+
+// VerifyWith verifies using the algorithm and public key from the trusted registry.
+func (p ProofResponse) VerifyWith(algorithm string, pub []byte) bool {
 	return canon.ValidTime(p.RespondedAt) &&
-		signature.Verify(signature.MLDSA65, pub, p.canonicalBytes(signature.MLDSA65), p.Signature)
+		signature.Verify(algorithm, pub, p.canonicalBytes(algorithm), p.Signature)
 }

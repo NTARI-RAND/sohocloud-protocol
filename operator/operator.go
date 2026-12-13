@@ -180,7 +180,8 @@ func verifyAt(keymap map[int]KeyRecord, idx int, algo string, msg, sig []byte) e
 
 // verifyPair enforces the 2-of-7 discipline for a message: distinct indices,
 // distinct registered PUBLIC KEYS at those indices (not merely distinct
-// indices), and both signatures valid at their indices over msg. Rejecting a
+// indices), both signatures valid at their indices over msg, and one
+// algorithm across the registered keyset. Rejecting a
 // duplicate key is what keeps 2-of-7 from silently degrading to 1-of-1 when a
 // careless registration or rotation installs the same public key at two indices
 // (SPEC §11.0 rule 3 and 5a). The key-distinctness check runs BEFORE signature
@@ -198,6 +199,11 @@ func verifyPair(keymap map[int]KeyRecord, idx0, idx1 int, algo string, msg, sig0
 	}
 	if err := verifyAt(keymap, idx1, algo, msg, sig1); err != nil {
 		return err
+	}
+	for _, key := range keymap {
+		if key.Algo != algo {
+			return ErrAlgoMismatch
+		}
 	}
 	return nil
 }

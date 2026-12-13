@@ -300,7 +300,9 @@ whose `NewPublicKey` is not a well-formed key for `Algo` (for `ed25519`, not
 exactly 32 bytes) or whose `Algo` is unknown — otherwise a verifier that
 begins checking subsequent messages against a malformed `NewPublicKey` would
 fault. Only after all of these pass does the verifier begin verifying
-subsequent node messages against `NewPublicKey`. `Algo` ∈ {`ed25519`} in v0.
+subsequent node messages against `NewPublicKey`. The `/v0` tag permits
+`ed25519` and the `/v1-mldsa` tag permits `ml-dsa-65` (§12). Each names a
+successor using its own suite.
 
 ### 4.12 KeyRevocation — signed by the key being REVOKED
 Domain tag: `sohocloud/node-revoke/v0`
@@ -422,9 +424,11 @@ Honesty about unsolved gaps is the method, not an embarrassment.
 
 ## 9. Versioning
 
-`v0` is unstable. The domain tags embed `v0`; a breaking change to a message's
-canonical fields bumps its tag. Consumers MUST treat an unknown domain tag as an
-unverifiable message.
+Protocol `v0` is unstable. A breaking change to a message's canonical fields
+bumps its domain tag. The `/v0` signing domains identify Ed25519 and the
+`/v1-mldsa` domains identify ML-DSA-65 within protocol v0 (§12). The suite
+suffix does not change the protocol version. Consumers MUST treat an unknown
+domain tag as an unverifiable message.
 
 ---
 
@@ -559,7 +563,7 @@ to a coordinator. It is deliberately separate from node workload identity (§2):
 the core coordination messages (§4) are UNCHANGED and are NOT signed with an
 operator credential.
 
-An operator holds **seven** Ed25519 keypairs (indices `0..6`) and signs each
+An operator holds **seven** keypairs of one supported suite (indices `0..6`) and signs each
 message with **two distinct** indices (a **2-of-7** discipline). The network
 registers only the seven **public** keys per operator; **no operator private key
 is ever held by the network**, and every verify path below takes public keys
@@ -569,20 +573,14 @@ only.
   all seven private keys live in one process, a single host compromise yields all
   seven. 2-of-7 is not relied on to survive single-key compromise unless custody
   is split across trust domains. This is stated so no reader over-trusts it.
-- **Algorithm binding.** Every operator message binds an algorithm string `Algo`
-  into its canonical bytes. `v0` permits exactly `ed25519`. A verifier MUST
-  reject a message whose `Algo` is unknown, and MUST reject a message whose
-  `Algo` does not equal the registered `algo` of the key at each signing index.
-  An operator's active key set MUST NOT mix algorithms. The signature length gate
-  is per-algorithm (`ed25519` = 64 bytes), not a hardcoded constant, so the
-  planned whole-set atomic rotation to a post-quantum algorithm (a NEW domain
-  tag, e.g. `sohocloud/operator/v1-mldsa`) reuses the same rule. A signature is
-  non-transferable across algorithms.
-- **Migration seam.** The reference implementation routes operator signing and
-  verification through a `Signer`/`Verifier` interface, implemented with stdlib
-  Ed25519 today, precisely so the algorithm can be swapped by adding a `v1`
-  domain tag later without touching the core messages. This is an
-  implementation note; the wire contract is the field orders and tags below.
+- **Algorithm binding.** Every operator message binds the algorithm string
+  `Algo` into its canonical bytes. The `/v0` domains permit `ed25519` and the
+  `/v1-mldsa` domains permit `ml-dsa-65`. A verifier MUST reject an unknown
+  `Algo` and an `Algo` that differs from the registered algorithm at either
+  signing index. An operator's active keyset MUST use a single algorithm.
+  Each suite has its own signature length and signing domain.
+- **Suite migration.** See §12 for ML-DSA-65 domains and §12.1 for the
+  whole-keyset upgrade. The field orders below apply to both suites.
 
 **Encoding of operator fields (no special casing).** Every field in the §11
 `Order:` clauses is encoded by its ordinary §3 primitive rule; §11 introduces no
@@ -590,8 +588,8 @@ new or fixed-width types. In particular:
 
 - `OperatorID` and `Algo` are ordinary §3 **strings** — an unsigned LEB128
   varint of the UTF-8 byte length followed by the UTF-8 bytes. `Algo` is NOT a
-  bare token or a fixed-width enum tag despite `v0` permitting exactly the one
-  value `ed25519`; it MUST carry its length prefix like any other string (e.g.
+  bare token or a fixed-width enum tag. It MUST carry its length prefix like
+  any other string (e.g.
   `ed25519` encodes as `07 65 64 32 35 35 31 39`). `Nonce`, `NewPublicKey`, and
   `Challenge` are ordinary §3 **bytes** (LEB128 length prefix then raw bytes).
 - `Idx0`, `Idx1`, and `KeyIndex` are each encoded as a **fixed 8-byte
@@ -697,6 +695,16 @@ HTTP+JSON transport carries the signature in the same field as the v0
 signature. For core messages, the verifier selects the suite from the
 trusted sender key configured out of band. It MUST NOT infer the suite
 from the length of a supplied signature or retry with a different suite.
+The reference library provides `VerifyWith(algorithm, publicKey)` on core
+messages for callers that resolve the algorithm and key together.
+
+Base64 in JSON uses 4,412 characters for each ML-DSA-65 signature and 88 for
+Ed25519. Size a configured `MaxResponseBytes` budget for full ML-DSA-65
+assignment responses, including the number of assignments and JSON overhead.
+Hedged signing can produce a different signature for the same message on
+each call. Use canonical bytes to identify a payload in logs and use the
+authenticated identity, sequence and nonce where applicable for replay state.
+Signature bytes are unsuitable as replay identifiers.
 
 Section 11 also binds `Algo` into the signed fields. Each index of the
 operator's active keyset MUST use the same algorithm. A single-key operator
@@ -737,11 +745,13 @@ one raw ML-DSA-65 public key (bytes) at each index from 0 through 6.
 The authorization cannot be used as a live operator transmission or by
 another coordinator.
 
-The coordinator verifies freshness and consumes the authorization in its
-durable operator replay window. It issues fresh conformance challenges
-against the seven proposed keys while the old keyset remains live. The
-coordinator verifies every required suite and atomically replaces the entire
-live keyset only if the authorized outgoing keyset is still live and
-unchanged. The upgrade retains the operator identifier, replay history, and
-retired key records. No candidate key is active before the transaction
-commits.
+The reference coordinator (SoHoLINK) verifies freshness and consumes the
+authorization in its durable operator replay window. It issues fresh
+conformance challenges against the seven proposed keys while the old keyset
+remains live. It verifies every required conformance check and replaces the
+entire live keyset in one transaction only if the authorized outgoing keyset
+is still active and unchanged. It preserves the operator identifier, replay
+history and retired keys, and activates the replacement keys on commit.
+SoHoLINK's `TestActiveOperatorUpgradeRequiresFreshConformance` covers the
+replay check, conformance and activation in
+[the reference implementation change](https://github.com/NTARI-RAND/SoHoLINK/pull/38).

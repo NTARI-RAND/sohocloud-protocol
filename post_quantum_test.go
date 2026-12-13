@@ -12,6 +12,7 @@ import (
 	"github.com/NTARI-RAND/sohocloud-protocol/lease"
 	"github.com/NTARI-RAND/sohocloud-protocol/listing"
 	"github.com/NTARI-RAND/sohocloud-protocol/liveness"
+	"github.com/NTARI-RAND/sohocloud-protocol/signature"
 )
 
 func TestCoreMessagesAcceptMLDSA65OnlyWithMatchingKey(t *testing.T) {
@@ -25,6 +26,7 @@ func TestCoreMessagesAcceptMLDSA65OnlyWithMatchingKey(t *testing.T) {
 		SignMLDSA65(*mldsa.PrivateKey) error
 		VerifyMLDSA65([]byte) bool
 		Verify(ed25519.PublicKey) bool
+		VerifyWith(string, []byte) bool
 	}
 	cases := []struct {
 		name    string
@@ -47,7 +49,7 @@ func TestCoreMessagesAcceptMLDSA65OnlyWithMatchingKey(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			msg, ok := tc.message.(signedMessage)
 			if !ok {
-				t.Fatal("message does not support ML-DSA-65 signatures")
+				t.Fatal("message lacks registered-suite or ML-DSA-65 verification")
 			}
 			if err := msg.SignMLDSA65(key); err != nil {
 				t.Fatal(err)
@@ -57,6 +59,12 @@ func TestCoreMessagesAcceptMLDSA65OnlyWithMatchingKey(t *testing.T) {
 			}
 			if msg.VerifyMLDSA65(pub[:32]) || msg.Verify(ed25519.PublicKey(pub)) {
 				t.Fatal("verification accepted a different key format")
+			}
+			if !msg.VerifyWith(signature.MLDSA65, pub) {
+				t.Fatal("registered ML-DSA-65 verification rejected a valid signature")
+			}
+			if msg.VerifyWith(signature.Ed25519, pub) || msg.VerifyWith("unknown", pub) {
+				t.Fatal("registered-suite verification fell back to ML-DSA-65")
 			}
 		})
 	}

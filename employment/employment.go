@@ -117,8 +117,7 @@ func (a *Assignment) Sign(priv ed25519.PrivateKey) {
 // Verify reports whether Signature is a valid coordinator signature over the
 // assignment.
 func (a Assignment) Verify(pub ed25519.PublicKey) bool {
-	return canon.ValidTime(a.OfferedAt) &&
-		canon.VerifySig(pub, a.CanonicalBytes(), a.Signature)
+	return a.VerifyWith(signature.Ed25519, pub)
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
@@ -133,8 +132,13 @@ func (a *Assignment) SignMLDSA65(key *mldsa.PrivateKey) error {
 
 // VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
 func (a Assignment) VerifyMLDSA65(pub []byte) bool {
+	return a.VerifyWith(signature.MLDSA65, pub)
+}
+
+// VerifyWith verifies using the algorithm and public key from the trusted registry.
+func (a Assignment) VerifyWith(algorithm string, pub []byte) bool {
 	return canon.ValidTime(a.OfferedAt) &&
-		signature.Verify(signature.MLDSA65, pub, a.canonicalBytes(signature.MLDSA65), a.Signature)
+		signature.Verify(algorithm, pub, a.canonicalBytes(algorithm), a.Signature)
 }
 
 // CanonicalBytes returns the deterministic signing payload for the decline,
@@ -159,8 +163,7 @@ func (d *Decline) Sign(priv ed25519.PrivateKey) {
 
 // Verify reports whether Signature is a valid node signature over the decline.
 func (d Decline) Verify(pub ed25519.PublicKey) bool {
-	return canon.ValidTime(d.DeclinedAt) &&
-		canon.VerifySig(pub, d.CanonicalBytes(), d.Signature)
+	return d.VerifyWith(signature.Ed25519, pub)
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
@@ -175,8 +178,13 @@ func (d *Decline) SignMLDSA65(key *mldsa.PrivateKey) error {
 
 // VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
 func (d Decline) VerifyMLDSA65(pub []byte) bool {
+	return d.VerifyWith(signature.MLDSA65, pub)
+}
+
+// VerifyWith verifies using the algorithm and public key from the trusted registry.
+func (d Decline) VerifyWith(algorithm string, pub []byte) bool {
 	return canon.ValidTime(d.DeclinedAt) &&
-		signature.Verify(signature.MLDSA65, pub, d.canonicalBytes(signature.MLDSA65), d.Signature)
+		signature.Verify(algorithm, pub, d.canonicalBytes(algorithm), d.Signature)
 }
 
 // CanonicalBytes returns the deterministic signing payload for the job report,
@@ -204,8 +212,7 @@ func (r *JobReport) Sign(priv ed25519.PrivateKey) {
 
 // Verify reports whether Signature is a valid node signature over the report.
 func (r JobReport) Verify(pub ed25519.PublicKey) bool {
-	return canon.ValidTime(r.StartedAt) && canon.ValidTime(r.FinishedAt) &&
-		canon.VerifySig(pub, r.CanonicalBytes(), r.Signature)
+	return r.VerifyWith(signature.Ed25519, pub)
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
@@ -220,6 +227,11 @@ func (r *JobReport) SignMLDSA65(key *mldsa.PrivateKey) error {
 
 // VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
 func (r JobReport) VerifyMLDSA65(pub []byte) bool {
+	return r.VerifyWith(signature.MLDSA65, pub)
+}
+
+// VerifyWith verifies using the algorithm and public key from the trusted registry.
+func (r JobReport) VerifyWith(algorithm string, pub []byte) bool {
 	return canon.ValidTime(r.StartedAt) && canon.ValidTime(r.FinishedAt) &&
-		signature.Verify(signature.MLDSA65, pub, r.canonicalBytes(signature.MLDSA65), r.Signature)
+		signature.Verify(algorithm, pub, r.canonicalBytes(algorithm), r.Signature)
 }

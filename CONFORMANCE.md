@@ -26,7 +26,8 @@ This module is the **coordination protocol** of a JFA **substrate**: the depende
 | **Fee legibility** | Fees exist on the wire only as a coordinator-signed `FeeDeclaration` — authored, legible, contestable | `fees/`; golden vectors |
 | **Legibility is an output, not a comment** | `SPEC.md` is normative and a build deliverable: a foreign implementer builds from it without reading this source | `testdata/vectors.json` has both suites and the keyset upgrade. The independent Python reproducer checks canonical bytes and Ed25519 signatures. The Go golden tests also check ML-DSA-65 signatures. |
 | **Canonical, deterministic encoding** | `canon/` encodes length-prefixed signing payloads with separate Ed25519, ML-DSA-65, and keyset-upgrade domains (SPEC §§3, 4, 11, 12) | `TestVectors` compares all golden bytes and signatures. `testdata/reproduce_spec.py` independently checks all 15 ML-DSA-65 preimages and the upgrade preimage. |
-| **Representable timestamps** (SPEC §3) | Every timestamp-bearing message verifier checks `canon.ValidTime` before checking the signature; a signature over incomplete canonical bytes cannot authorize an invalid timestamp | `TestVerifyRejectsUnrepresentableTime`, `TestVerifyRepresentableTimeBoundaries`, and `FuzzMessageVerification` |
+| **Representable timestamps** (SPEC §3) | Every timestamp-bearing message verifier checks `canon.ValidTime` before checking the signature; a signature over incomplete canonical bytes cannot authorize an invalid timestamp | `TestVerifyRejectsUnrepresentableTime` and `TestVerifyRepresentableTimeBoundaries` cover Ed25519 and ML-DSA-65. `FuzzMessageVerification` covers Ed25519. |
+| **Registered signature suite** (SPEC §§11–12) | Core `VerifyWith` selects one configured suite. Operator verification rejects active maps with mixed algorithms. | `TestCoreMessagesAcceptMLDSA65OnlyWithMatchingKey` and `TestOperatorMLDSA65SigningPaths` |
 
 ## JFA registry bindings
 
@@ -58,6 +59,13 @@ Named per the architecture's honesty rule: a worked example that concealed where
 The reference library requires Go 1.27.0 or later for `crypto/mldsa` and uses
 only the Go standard library. CI checks that the module remains a dependency
 leaf.
+
+## Proposed v0.5.0 release
+
+Release v0.4.0 first with the response-framing changes. The proposed v0.5.0
+adds ML-DSA-65 signing domains and the Ed25519-authorized operator keyset
+upgrade. It preserves existing Ed25519 signing bytes and requires Go 1.27.
+Coordinate the Cloudy and SoHoLINK upgrades before activating the new suite.
 
 ## Reliability checks
 

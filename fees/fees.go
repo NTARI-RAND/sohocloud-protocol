@@ -61,8 +61,7 @@ func (f *FeeDeclaration) Sign(priv ed25519.PrivateKey) {
 // Verify reports whether Signature is a valid coordinator signature over the
 // declaration.
 func (f FeeDeclaration) Verify(pub ed25519.PublicKey) bool {
-	return canon.ValidTime(f.EffectiveAt) &&
-		canon.VerifySig(pub, f.CanonicalBytes(), f.Signature)
+	return f.VerifyWith(signature.Ed25519, pub)
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
@@ -77,6 +76,11 @@ func (f *FeeDeclaration) SignMLDSA65(key *mldsa.PrivateKey) error {
 
 // VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
 func (f FeeDeclaration) VerifyMLDSA65(pub []byte) bool {
+	return f.VerifyWith(signature.MLDSA65, pub)
+}
+
+// VerifyWith verifies using the algorithm and public key from the trusted registry.
+func (f FeeDeclaration) VerifyWith(algorithm string, pub []byte) bool {
 	return canon.ValidTime(f.EffectiveAt) &&
-		signature.Verify(signature.MLDSA65, pub, f.canonicalBytes(signature.MLDSA65), f.Signature)
+		signature.Verify(algorithm, pub, f.canonicalBytes(algorithm), f.Signature)
 }

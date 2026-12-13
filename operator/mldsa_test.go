@@ -2,6 +2,7 @@ package operator_test
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"crypto/mldsa"
 	"testing"
 
@@ -78,5 +79,13 @@ func TestOperatorMLDSA65SigningPaths(t *testing.T) {
 		if err := msg.Verify(keys); err != nil {
 			t.Errorf("%T refused valid signatures: %v", value, err)
 		}
+		keys[6] = operator.KeyRecord{
+			Algo:      "ed25519",
+			PublicKey: ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public().(ed25519.PublicKey),
+		}
+		if err := msg.Verify(keys); err != operator.ErrAlgoMismatch {
+			t.Errorf("%T mixed keyset verification = %v, want ErrAlgoMismatch", value, err)
+		}
+		delete(keys, 6)
 	}
 }
