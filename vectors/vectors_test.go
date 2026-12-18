@@ -315,6 +315,8 @@ func genMessages(t *testing.T) []messageCase {
 				PrinterKind:  "",
 				GPUAPI:       "cuda",
 				GPUMinVRAMMB: 8192,
+				VCPUs:        4,
+				MemMB:        16384,
 			},
 			Fee:       fees.Terms{ContributorShareBps: 6500, PlatformFeeBps: 3500},
 			OfferedAt: tAt(fixedNanoC),
@@ -336,6 +338,8 @@ func genMessages(t *testing.T) []messageCase {
 					"PrinterKind":  a.Spec.PrinterKind,
 					"GPUAPI":       a.Spec.GPUAPI,
 					"GPUMinVRAMMB": a.Spec.GPUMinVRAMMB,
+					"VCPUs":        a.Spec.VCPUs,
+					"MemMB":        a.Spec.MemMB,
 				},
 				"Fee": map[string]int{
 					"ContributorShareBps": a.Fee.ContributorShareBps,
