@@ -3,9 +3,11 @@ package operator
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"errors"
 
 	"github.com/NTARI-RAND/sohocloud-protocol/canon"
+	"github.com/NTARI-RAND/sohocloud-protocol/signature"
 )
 
 // MinNonceLen is the minimum length of the per-transmission nonce. A shorter or
@@ -83,7 +85,7 @@ type OperatorTransmission struct {
 // signatures excluded. Field order is fixed by SPEC §11.1 and MUST match the
 // operator model: OperatorID, TsUnixNano, Nonce, Seq, Algo, Idx0, Idx1.
 func (t OperatorTransmission) CanonicalBytes() []byte {
-	b := canon.New(domainTransmission)
+	b := canon.New(signature.Domain(domainTransmission, t.Algo))
 	b.String(t.OperatorID)
 	b.Int64(t.TsUnixNano)
 	b.Bytes(t.Nonce)
@@ -110,6 +112,19 @@ func (t *OperatorTransmission) Sign(priv0, priv1 ed25519.PrivateKey, idx0, idx1 
 	msg := t.CanonicalBytes()
 	t.Sig0 = ed25519.Sign(priv0, msg)
 	t.Sig1 = ed25519.Sign(priv1, msg)
+}
+
+// SignMLDSA65 fills the two operator signatures over the v1 payload.
+func (t *OperatorTransmission) SignMLDSA65(key0, key1 *mldsa.PrivateKey, idx0, idx1 int) error {
+	next := *t
+	next.Idx0, next.Idx1, next.Algo = idx0, idx1, AlgoMLDSA65
+	var err error
+	next.Sig0, next.Sig1, err = signMLDSAPair(key0, key1, next.CanonicalBytes())
+	if err != nil {
+		return err
+	}
+	*t = next
+	return nil
 }
 
 // Verify checks the transmission against a map of registered public keys keyed
@@ -157,7 +172,7 @@ func verifyAt(keymap map[int]KeyRecord, idx int, algo string, msg, sig []byte) e
 	if len(rec.PublicKey) != expectedPubLen(algo) {
 		return ErrKeyMissing
 	}
-	if !(Ed25519Verifier{}).Verify(rec.PublicKey, msg, sig) {
+	if !signature.Verify(algo, rec.PublicKey, msg, sig) {
 		return ErrBadSignature
 	}
 	return nil
@@ -165,7 +180,8 @@ func verifyAt(keymap map[int]KeyRecord, idx int, algo string, msg, sig []byte) e
 
 // verifyPair enforces the 2-of-7 discipline for a message: distinct indices,
 // distinct registered PUBLIC KEYS at those indices (not merely distinct
-// indices), and both signatures valid at their indices over msg. Rejecting a
+// indices), both signatures valid at their indices over msg, and one
+// algorithm across the registered keyset. Rejecting a
 // duplicate key is what keeps 2-of-7 from silently degrading to 1-of-1 when a
 // careless registration or rotation installs the same public key at two indices
 // (SPEC §11.0 rule 3 and 5a). The key-distinctness check runs BEFORE signature
@@ -183,6 +199,11 @@ func verifyPair(keymap map[int]KeyRecord, idx0, idx1 int, algo string, msg, sig0
 	}
 	if err := verifyAt(keymap, idx1, algo, msg, sig1); err != nil {
 		return err
+	}
+	for _, key := range keymap {
+		if key.Algo != algo {
+			return ErrAlgoMismatch
+		}
 	}
 	return nil
 }
@@ -226,7 +247,7 @@ type OperatorRotation struct {
 // signatures excluded. Field order is fixed by SPEC §11.2: OperatorID,
 // KeyIndex, NewPublicKey, Algo, TsUnixNano, Nonce, Seq, Idx0, Idx1.
 func (r OperatorRotation) CanonicalBytes() []byte {
-	b := canon.New(domainRotation)
+	b := canon.New(signature.Domain(domainRotation, r.Algo))
 	b.String(r.OperatorID)
 	b.Uint64(uint64(r.KeyIndex))
 	b.Bytes(r.NewPublicKey)
@@ -250,6 +271,19 @@ func (r *OperatorRotation) Sign(priv0, priv1 ed25519.PrivateKey, idx0, idx1 int)
 	r.Sig1 = ed25519.Sign(priv1, msg)
 }
 
+// SignMLDSA65 fills the two operator signatures over the v1 payload.
+func (r *OperatorRotation) SignMLDSA65(key0, key1 *mldsa.PrivateKey, idx0, idx1 int) error {
+	next := *r
+	next.Idx0, next.Idx1, next.Algo = idx0, idx1, AlgoMLDSA65
+	var err error
+	next.Sig0, next.Sig1, err = signMLDSAPair(key0, key1, next.CanonicalBytes())
+	if err != nil {
+		return err
+	}
+	*r = next
+	return nil
+}
+
 // Verify checks the rotation authorization against the CURRENT registered keys.
 // Same discipline as OperatorTransmission.Verify, plus a well-formed new public
 // key: it rejects a NewPublicKey whose length is wrong for Algo. It does NOT
@@ -265,7 +299,7 @@ func (r OperatorRotation) Verify(keymap map[int]KeyRecord) error {
 	if r.KeyIndex < 0 || r.KeyIndex >= KeyIndexCount {
 		return ErrIndexRange
 	}
-	if len(r.NewPublicKey) != expectedPubLen(r.Algo) {
+	if !signature.ValidPublicKey(r.Algo, r.NewPublicKey) {
 		return ErrUnknownAlgo
 	}
 	// Defense-in-depth against the 2-of-7 -> 1-of-1 degradation: refuse a
@@ -317,7 +351,7 @@ type ConformanceResponse struct {
 // signatures excluded. Field order is fixed by SPEC §11.3: OperatorID,
 // Challenge, Algo, Idx0, Idx1.
 func (c ConformanceResponse) CanonicalBytes() []byte {
-	b := canon.New(domainConformance)
+	b := canon.New(signature.Domain(domainConformance, c.Algo))
 	b.String(c.OperatorID)
 	b.Bytes(c.Challenge)
 	b.String(c.Algo)
@@ -335,6 +369,19 @@ func (c *ConformanceResponse) Sign(priv0, priv1 ed25519.PrivateKey, idx0, idx1 i
 	msg := c.CanonicalBytes()
 	c.Sig0 = ed25519.Sign(priv0, msg)
 	c.Sig1 = ed25519.Sign(priv1, msg)
+}
+
+// SignMLDSA65 fills the two operator signatures over the v1 payload.
+func (c *ConformanceResponse) SignMLDSA65(key0, key1 *mldsa.PrivateKey, idx0, idx1 int) error {
+	next := *c
+	next.Idx0, next.Idx1, next.Algo = idx0, idx1, AlgoMLDSA65
+	var err error
+	next.Sig0, next.Sig1, err = signMLDSAPair(key0, key1, next.CanonicalBytes())
+	if err != nil {
+		return err
+	}
+	*c = next
+	return nil
 }
 
 // Verify checks a conformance response against the registered keys. Same

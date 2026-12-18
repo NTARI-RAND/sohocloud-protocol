@@ -158,9 +158,7 @@ func (buf *Buffer) Sum() []byte {
 // VerifySig reports whether sig is a valid ed25519 signature by pub over msg.
 // Unlike calling ed25519.Verify directly it is panic-safe: it rejects (returns
 // false) when pub is not ed25519.PublicKeySize or sig is not
-// ed25519.SignatureSize, instead of panicking. Every message Verify method
-// routes through here so a malformed key on the wire can never crash a
-// verifier.
+// ed25519.SignatureSize, instead of panicking.
 func VerifySig(pub ed25519.PublicKey, msg, sig []byte) bool {
 	return len(pub) == ed25519.PublicKeySize &&
 		len(sig) == ed25519.SignatureSize &&

@@ -6,7 +6,7 @@ The tests here establish protocol behavior, not production deployment readiness.
 
 ## Local checks
 
-From the module root, using Go 1.22 or newer and Python 3:
+From the module root, using Go 1.27.0 or newer and Python 3:
 
 ```sh
 test -z "$(gofmt -l .)"
