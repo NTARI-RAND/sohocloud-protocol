@@ -28,27 +28,22 @@ type JobSpec struct {
 	GPUMinVRAMMB int64  // advisory minimum VRAM for GPU work; 0 when GPUAPI is empty
 
 	// Resource limits (SPEC §4.3): the most virtual CPUs and mebibytes of
-	// memory the node gives the job. Both 0 for a print workload, both
-	// positive for every other workload. See CheckLimits.
+	// memory the node gives the job. Both positive for every workload, print
+	// included. See CheckLimits.
 	VCPUs int64
 	MemMB int64
 }
 
 // ErrResourceLimits reports a JobSpec whose resource limits break SPEC §4.3.
-var ErrResourceLimits = errors.New("employment: resource limits must be 0 for print and positive for every other workload")
+var ErrResourceLimits = errors.New("employment: resource limits must be positive")
 
 // CheckLimits reports whether the spec's resource limits follow SPEC §4.3:
-// VCPUs and MemMB are both 0 for a print workload and both positive for every
-// other workload. A coordinator checks before it signs an assignment. A node
-// checks before it runs a job, and declines it (DeclineLocalPolicy) when the
-// check fails: an executor would read a zero limit as no limit.
+// VCPUs and MemMB are both positive, whatever the workload. Workload is an
+// advisory label, so it exempts nothing: a print job also runs on the node.
+// A coordinator checks before it signs an assignment. A node checks before it
+// runs a job, and declines it (DeclineLocalPolicy) when the check fails: an
+// executor would read a zero limit as no limit.
 func (s JobSpec) CheckLimits() error {
-	if s.Workload == "print" {
-		if s.VCPUs != 0 || s.MemMB != 0 {
-			return ErrResourceLimits
-		}
-		return nil
-	}
 	if s.VCPUs <= 0 || s.MemMB <= 0 {
 		return ErrResourceLimits
 	}

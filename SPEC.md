@@ -208,11 +208,12 @@ MUST then be `0`.
 
 `Spec.VCPUs` and `Spec.MemMB` are the job's **resource limits**: the most
 virtual CPUs and mebibytes of memory the node gives the job. They are not
-routing hints. For a `print` workload both MUST be `0`; for every other workload
-both MUST be positive. A coordinator MUST NOT sign an assignment that breaks
-this rule. A node MUST NOT run a job whose assignment breaks it, because an
-executor reads a zero limit as no limit; it refuses with a `Decline` whose
-reason is `local_policy`. A node that cannot give a job its limits MAY decline
+routing hints. Both MUST be positive for every workload, `print` included:
+`Workload` is an advisory label, so it exempts no job from its limits. A
+coordinator MUST NOT sign an assignment whose limits are not positive. A node
+MUST NOT run a job whose limits are not positive, because an executor reads a
+zero limit as no limit; it refuses with a `Decline` whose reason is
+`local_policy`. A node that cannot give a job its limits MAY decline
 it with `capacity`. A node that runs a job MUST hold it to its limits. Like
 opt-out (§5.1), that last rule is enforced on the node: the coordinator cannot
 observe it. How a coordinator sets the limits, and what anyone charges for

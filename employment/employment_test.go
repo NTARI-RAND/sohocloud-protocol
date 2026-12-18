@@ -83,14 +83,15 @@ func TestJobSpecCheckLimits(t *testing.T) {
 	}{
 		{"compute with limits", JobSpec{Workload: "compute", VCPUs: 2, MemMB: 4096}, true},
 		{"storage with limits", JobSpec{Workload: "storage", VCPUs: 1, MemMB: 512}, true},
-		{"print without limits", JobSpec{Workload: "print", PrinterKind: "3d"}, true},
+		{"print with limits", JobSpec{Workload: "print", PrinterKind: "3d", VCPUs: 1, MemMB: 256}, true},
+		{"print without limits", JobSpec{Workload: "print", PrinterKind: "3d"}, false},
 		{"compute without cpus", JobSpec{Workload: "compute", MemMB: 4096}, false},
 		{"compute without memory", JobSpec{Workload: "compute", VCPUs: 2}, false},
 		{"negative cpus", JobSpec{Workload: "compute", VCPUs: -1, MemMB: 4096}, false},
 		{"negative memory", JobSpec{Workload: "storage", VCPUs: 1, MemMB: -512}, false},
 		{"unnamed workload without limits", JobSpec{}, false},
-		{"print with cpus", JobSpec{Workload: "print", VCPUs: 1}, false},
-		{"print with memory", JobSpec{Workload: "print", MemMB: 512}, false},
+		{"print with cpus only", JobSpec{Workload: "print", VCPUs: 1}, false},
+		{"unknown workload with limits", JobSpec{Workload: "anything", VCPUs: 1, MemMB: 512}, true},
 	}
 	for _, tc := range cases {
 		err := tc.spec.CheckLimits()
