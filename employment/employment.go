@@ -6,6 +6,7 @@ package employment
 
 import (
 	"crypto/ed25519"
+	"errors"
 	"time"
 
 	"github.com/NTARI-RAND/sohocloud-protocol/canon"
@@ -14,9 +15,10 @@ import (
 )
 
 // JobSpec describes the work. It is carried opaquely enough to stay
-// workload-agnostic; the executor interprets it. Workload and PrinterKind are
-// advisory routing hints, not enforcement — opt-out enforcement is local to the
-// node (see Decline / listing.WorkloadOptIn).
+// workload-agnostic; the executor interprets it. Workload, PrinterKind and the
+// GPU fields are advisory routing hints, not enforcement — opt-out enforcement
+// is local to the node (see Decline / listing.WorkloadOptIn). VCPUs and MemMB
+// are not hints: they are the job's resource limits (SPEC §4.3).
 type JobSpec struct {
 	Workload     string // "compute" | "print" | "storage"
 	Image        string
@@ -24,6 +26,28 @@ type JobSpec struct {
 	PrinterKind  string // set for print workloads; empty otherwise
 	GPUAPI       string // advisory hint: "vulkan" | "nnapi" | "cuda" | "metal"; empty = no GPU required
 	GPUMinVRAMMB int64  // advisory minimum VRAM for GPU work; 0 when GPUAPI is empty
+
+	// Resource limits (SPEC §4.3): the most virtual CPUs and mebibytes of
+	// memory the node gives the job. Both positive for every workload, print
+	// included. See CheckLimits.
+	VCPUs int64
+	MemMB int64
+}
+
+// ErrResourceLimits reports a JobSpec whose resource limits break SPEC §4.3.
+var ErrResourceLimits = errors.New("employment: resource limits must be positive")
+
+// CheckLimits reports whether the spec's resource limits follow SPEC §4.3:
+// VCPUs and MemMB are both positive, whatever the workload. Workload is an
+// advisory label, so it exempts nothing: a print job also runs on the node.
+// A coordinator checks before it signs an assignment. A node checks before it
+// runs a job, and declines it (DeclineLocalPolicy) when the check fails: an
+// executor would read a zero limit as no limit.
+func (s JobSpec) CheckLimits() error {
+	if s.VCPUs <= 0 || s.MemMB <= 0 {
+		return ErrResourceLimits
+	}
+	return nil
 }
 
 // Assignment is a coordinator's signed offer of a specific job to a specific
@@ -97,6 +121,8 @@ func (a Assignment) CanonicalBytes() []byte {
 	b.String(a.Spec.PrinterKind)
 	b.String(a.Spec.GPUAPI)
 	b.Int64(a.Spec.GPUMinVRAMMB)
+	b.Int64(a.Spec.VCPUs)
+	b.Int64(a.Spec.MemMB)
 	b.Int64(int64(a.Fee.ContributorShareBps))
 	b.Int64(int64(a.Fee.PlatformFeeBps))
 	b.Time(a.OfferedAt)

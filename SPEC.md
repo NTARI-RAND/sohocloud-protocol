@@ -198,12 +198,26 @@ Domain tag: `sohocloud/assignment/v0`
 Order: `JobID` (string), `NodeID` (string), `Spec.Workload` (string),
 `Spec.Image` (string), `Spec.Args` (repeated string), `Spec.PrinterKind`
 (string), `Spec.GPUAPI` (string), `Spec.GPUMinVRAMMB` (int64),
+`Spec.VCPUs` (int64), `Spec.MemMB` (int64),
 `Fee.ContributorShareBps` (int64), `Fee.PlatformFeeBps` (int64),
 `OfferedAt` (time).
 
 `Spec.GPUAPI` ∈ {``, `vulkan`, `nnapi`, `cuda`, `metal`} — an advisory routing
 hint like `PrinterKind`; empty means no GPU is required and `GPUMinVRAMMB`
 MUST then be `0`.
+
+`Spec.VCPUs` and `Spec.MemMB` are the job's **resource limits**: the most
+virtual CPUs and mebibytes of memory the node gives the job. They are not
+routing hints. Both MUST be positive for every workload, `print` included:
+`Workload` is an advisory label, so it exempts no job from its limits. A
+coordinator MUST NOT sign an assignment whose limits are not positive. A node
+MUST NOT run a job whose limits are not positive, because an executor reads a
+zero limit as no limit; it refuses with a `Decline` whose reason is
+`local_policy`. A node that cannot give a job its limits MAY decline
+it with `capacity`. A node that runs a job MUST hold it to its limits. Like
+opt-out (§5.1), that last rule is enforced on the node: the coordinator cannot
+observe it. How a coordinator sets the limits, and what anyone charges for
+them, is not part of this protocol (§5.2).
 
 The fee terms are attached inline so a node sees the split before it commits.
 In the pull model there is no separate accept message.
@@ -328,6 +342,8 @@ first enrollment, never a wire message a key thief could forge.
 
 ### 5.1 Opt-out is enforced locally, never on the wire
 `CapabilityListing.OptIn` and the routing hints in `JobSpec` are **advisory**.
+The resource limits in `JobSpec` (§4.3) are not routing hints; they bind the
+node.
 The coordinator is NOT a security boundary for opt-out. A node MUST enforce
 opt-out against its own locally-trusted allowlist and MUST refuse work its local
 policy forbids — via `Decline{Reason: local_policy}` — regardless of what it
