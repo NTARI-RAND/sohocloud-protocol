@@ -11,30 +11,21 @@
 // are NOT routed through the Signer/Verifier seam below.
 package operator
 
-import "crypto/ed25519"
+import (
+	"crypto/ed25519"
+	"crypto/mldsa"
 
-// Signer produces a signature over canonical message bytes. It is the
-// migration seam for the operator layer's signature primitive: the operator
-// credential is Ed25519 today (v0), and the DECIDED end state is a drop-in swap
-// to Go stdlib ML-DSA-65 as a whole-set atomic algorithm rotation (a new domain
-// tag, e.g. sohocloud/operator/v1-mldsa) once crypto/mldsa lands in the standard
-// library (targeted Go 1.27). This is why signing goes through an interface
-// rather than calling ed25519 directly.
-//
-// This seam is Layer-C (operator identity) ONLY. The six core coordination
-// messages are signed with ed25519 directly and MUST NOT be routed through it.
-// No third-party / PQC dependency is added now: the sole implementation is
-// stdlib Ed25519 (Ed25519Signer).
+	"github.com/NTARI-RAND/sohocloud-protocol/signature"
+)
+
+// Signer produces a signature over canonical operator message bytes.
 type Signer interface {
 	// Sign returns the signature over msg. The caller supplies canonical bytes
 	// (canon output); Sign never constructs message bytes itself.
 	Sign(msg []byte) []byte
 }
 
-// Verifier checks a signature over canonical message bytes against a public
-// key. It is the verification half of the same Layer-C-only migration seam as
-// Signer; the same ML-DSA-at-Go-1.27 swap applies, and it MUST NOT be used for
-// the six core coordination messages.
+// Verifier checks an operator signature over canonical message bytes.
 type Verifier interface {
 	// Verify reports whether sig is a valid signature by pub over msg.
 	Verify(pub, msg, sig []byte) bool
@@ -68,30 +59,23 @@ func (Ed25519Verifier) Verify(pub, msg, sig []byte) bool {
 		ed25519.Verify(ed25519.PublicKey(pub), msg, sig)
 }
 
-// AlgoEd25519 is the algorithm string bound into an operator message's
-// canonical bytes (algorithm binding, blocking a downgrade). v0 permits only
-// this value.
-const AlgoEd25519 = "ed25519"
+// AlgoEd25519 is the v0 operator signature algorithm.
+const AlgoEd25519 = signature.Ed25519
 
-// expectedSigLen returns the signature length for a bound algorithm string, or
-// 0 if the algorithm is unknown to this version. Per-algorithm length replaces
-// a hardcoded 64 so a future ML-DSA rotation reuses the same gate.
-func expectedSigLen(algo string) int {
-	switch algo {
-	case AlgoEd25519:
-		return ed25519.SignatureSize // 64
-	default:
-		return 0
-	}
-}
+// AlgoMLDSA65 is the v1 operator signature algorithm.
+const AlgoMLDSA65 = signature.MLDSA65
 
-// expectedPubLen returns the public-key length for a bound algorithm string, or
-// 0 if the algorithm is unknown to this version.
-func expectedPubLen(algo string) int {
-	switch algo {
-	case AlgoEd25519:
-		return ed25519.PublicKeySize // 32
-	default:
-		return 0
+func expectedSigLen(algo string) int { return signature.Size(algo) }
+func expectedPubLen(algo string) int { return signature.PublicKeySize(algo) }
+
+func signMLDSAPair(key0, key1 *mldsa.PrivateKey, payload []byte) ([]byte, []byte, error) {
+	sig0, err := signature.SignMLDSA65(key0, payload)
+	if err != nil {
+		return nil, nil, err
 	}
+	sig1, err := signature.SignMLDSA65(key1, payload)
+	if err != nil {
+		return nil, nil, err
+	}
+	return sig0, sig1, nil
 }

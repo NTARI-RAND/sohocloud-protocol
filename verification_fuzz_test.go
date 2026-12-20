@@ -3,6 +3,7 @@ package sohocloud_test
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"reflect"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/NTARI-RAND/sohocloud-protocol/lease"
 	"github.com/NTARI-RAND/sohocloud-protocol/listing"
 	"github.com/NTARI-RAND/sohocloud-protocol/liveness"
+	"github.com/NTARI-RAND/sohocloud-protocol/signature"
 )
 
 type nodeMessage interface {
@@ -47,45 +49,102 @@ func setMessageTimes(m nodeMessage, stamp time.Time) {
 	}
 }
 
-// An attacker can sign the encoder's incomplete output. SPEC §3 still
-// requires rejection: valid cryptography cannot make an invalid time valid.
-func TestVerifyRejectsUnrepresentableTime(t *testing.T) {
-	priv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{9}, 32))
-	pub := priv.Public().(ed25519.PublicKey)
-	good := time.Unix(1700000000, 0).UTC()
-	for _, m := range nodeMessages(pub) {
-		value := reflect.ValueOf(m).Elem()
-		for field := 0; field < value.NumField(); field++ {
-			if value.Field(field).Type() != reflect.TypeOf(time.Time{}) {
-				continue
-			}
-			for _, bad := range []time.Time{time.Time{}, time.Unix(0, -1<<63).Add(-time.Nanosecond), time.Unix(0, 1<<63-1).Add(time.Nanosecond), time.Date(2500, 1, 1, 0, 0, 0, 0, time.UTC)} {
-				t.Run(value.Type().Name()+"/"+value.Type().Field(field).Name+"/"+bad.Format(time.RFC3339Nano), func(t *testing.T) {
-					setMessageTimes(m, good)
-					value.Field(field).Set(reflect.ValueOf(bad))
-					value.FieldByName("Signature").SetBytes(ed25519.Sign(priv, m.CanonicalBytes()))
-					if m.Verify(pub) {
-						t.Fatal("accepted signed message with unrepresentable timestamp")
-					}
-				})
-			}
+type timestampSuite struct {
+	name     string
+	messages []nodeMessage
+	sign     func(*testing.T, nodeMessage)
+	verify   func(nodeMessage) bool
+}
+
+func timestampSuites(t *testing.T) []timestampSuite {
+	t.Helper()
+	ed := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{9}, ed25519.SeedSize))
+	edPublic := ed.Public().(ed25519.PublicKey)
+	pq, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pqPublic := pq.PublicKey().Bytes()
+	pqMessages := nodeMessages(pqPublic)
+	for _, msg := range pqMessages {
+		if rotation, ok := msg.(*identity.KeyRotation); ok {
+			rotation.Algo = signature.MLDSA65
 		}
+	}
+	return []timestampSuite{
+		{
+			name:     signature.Ed25519,
+			messages: nodeMessages(edPublic),
+			sign: func(t *testing.T, msg nodeMessage) {
+				msg.Sign(ed)
+			},
+			verify: func(msg nodeMessage) bool { return msg.Verify(edPublic) },
+		},
+		{
+			name:     signature.MLDSA65,
+			messages: pqMessages,
+			sign: func(t *testing.T, msg nodeMessage) {
+				t.Helper()
+				if err := msg.(interface{ SignMLDSA65(*mldsa.PrivateKey) error }).SignMLDSA65(pq); err != nil {
+					t.Fatal(err)
+				}
+			},
+			verify: func(msg nodeMessage) bool {
+				return msg.(interface{ VerifyMLDSA65([]byte) bool }).VerifyMLDSA65(pqPublic)
+			},
+		},
 	}
 }
 
-// Also guard both ends of the valid interval: the fix must reject out-of-range
-// values without rejecting legitimate int64 nanoseconds or nanosecond precision.
-func TestVerifyRepresentableTimeBoundaries(t *testing.T) {
-	priv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{9}, 32))
-	pub := priv.Public().(ed25519.PublicKey)
-	for _, m := range nodeMessages(pub) {
-		for _, stamp := range []time.Time{time.Unix(0, -1<<63), time.Unix(0, 1<<63-1), time.Unix(1700000000, 123456789)} {
-			setMessageTimes(m, stamp)
-			m.Sign(priv)
-			if !m.Verify(pub) {
-				t.Fatalf("%T rejected valid time %v", m, stamp)
+// A valid signature does not make an unrepresentable timestamp valid (§3).
+func TestVerifyRejectsUnrepresentableTime(t *testing.T) {
+	good := time.Unix(1700000000, 0).UTC()
+	invalid := []time.Time{
+		{},
+		time.Unix(0, -1<<63).Add(-time.Nanosecond),
+		time.Unix(0, 1<<63-1).Add(time.Nanosecond),
+		time.Date(2500, 1, 1, 0, 0, 0, 0, time.UTC),
+	}
+	for _, suite := range timestampSuites(t) {
+		t.Run(suite.name, func(t *testing.T) {
+			for _, msg := range suite.messages {
+				value := reflect.ValueOf(msg).Elem()
+				for field := 0; field < value.NumField(); field++ {
+					if value.Field(field).Type() != reflect.TypeOf(time.Time{}) {
+						continue
+					}
+					for _, stamp := range invalid {
+						name := value.Type().Name() + "/" + value.Type().Field(field).Name + "/" + stamp.Format(time.RFC3339Nano)
+						t.Run(name, func(t *testing.T) {
+							setMessageTimes(msg, good)
+							value.Field(field).Set(reflect.ValueOf(stamp))
+							suite.sign(t, msg)
+							if suite.verify(msg) {
+								t.Fatal("accepted signed message with unrepresentable timestamp")
+							}
+						})
+					}
+				}
 			}
-		}
+		})
+	}
+}
+
+// Check both ends of the canonical interval and ordinary nanosecond precision.
+func TestVerifyRepresentableTimeBoundaries(t *testing.T) {
+	valid := []time.Time{time.Unix(0, -1<<63), time.Unix(0, 1<<63-1), time.Unix(1700000000, 123456789)}
+	for _, suite := range timestampSuites(t) {
+		t.Run(suite.name, func(t *testing.T) {
+			for _, msg := range suite.messages {
+				for _, stamp := range valid {
+					setMessageTimes(msg, stamp)
+					suite.sign(t, msg)
+					if !suite.verify(msg) {
+						t.Errorf("%T rejected valid time %v", msg, stamp)
+					}
+				}
+			}
+		})
 	}
 }
 
