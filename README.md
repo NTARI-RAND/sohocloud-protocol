@@ -18,6 +18,9 @@ the Go standard library. Both SoHoLINK (the reference coordinator) and Cloudy
 coordinator from becoming a hub the whole network must route through
 (open problem #7).
 
+The reference library requires Go 1.27.0 or later for ML-DSA-65 support in
+the standard library.
+
 ## Roles
 
 Frontends speak the node-side surface — `SubmitListing`, `Heartbeat`,
@@ -33,6 +36,7 @@ knows is workload identity — the NodeID with its canonical SPIFFE binding in
 ```
 version.go            protocol version (v0, unstable)
 canon/                deterministic length-prefixed signing encoder
+signature/            Ed25519 and ML-DSA-65 signature suites
 identity/             NodeID + the canonical SPIFFE binding predicate
 listing/              CapabilityListing (node-signed)
 liveness/             Heartbeat (node-signed)
@@ -47,15 +51,13 @@ testdata/vectors.json cross-language conformance vectors (normative fixture; see
 
 ## Status (honest)
 
-- **Built:** message types, canonical signing bytes, ed25519 sign/verify, the
-  `Coordinator` interface, and a reference HTTP+JSON transport under
-  `transport/httpjson`.
-- **Conformance vectors:** `testdata/vectors.json` is the normative
-  cross-language conformance fixture — 25 primitive cases plus all six signed
-  message types with their canonical bytes and ed25519 signatures. A foreign
-  implementation is conformant iff it reproduces the fixture byte-for-byte from
-  the same inputs (`SPEC.md` §10). The `vectors/` test regenerates the fixture
-  from the current encoders and fails the build on any drift.
+- **Built.** Core and operator messages support Ed25519 and ML-DSA-65, with a
+  separate Ed25519 authorization for an operator keyset upgrade. The reference
+  HTTP+JSON transport and the `Coordinator` interface are available to consumers.
+- **Conformance vectors.** `testdata/vectors.json` records the canonical bytes
+  and signatures for twelve core messages, three operator messages and the
+  keyset upgrade (SPEC §10). Go regenerates and checks the fixture. The Python
+  reproducer independently checks the canonical bytes and Ed25519 signatures.
 - **Reference transport, not the wire:** `transport/httpjson` is optional and is
   imported by no core package. A conformant implementation MAY speak these
   messages over any transport by implementing `coordinator.Coordinator` against

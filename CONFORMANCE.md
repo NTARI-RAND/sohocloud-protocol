@@ -24,9 +24,10 @@ This module is the **coordination protocol** of a JFA **substrate**: the depende
 | **Persons never appear on the wire** | The only identity this module knows is workload identity — `identity/` NodeID with its canonical SPIFFE binding; no message carries a name, contact, or person-shaped field | SPEC (normative); the type surface; golden vectors |
 | **No unremovable hosting chokepoint** | The coordinator is a pluggable role: a frontend MAY run its own coordinator or match directly against nodes (SPEC §1) | SPEC normative text; two consumers exist against the published tag |
 | **Fee legibility** | Fees exist on the wire only as a coordinator-signed `FeeDeclaration` — authored, legible, contestable | `fees/`; golden vectors |
-| **Legibility is an output, not a comment** | `SPEC.md` is normative and a build deliverable: a foreign implementer builds from it without reading this source | `testdata/vectors.json` (ground truth) + `testdata/reproduce_spec.py` (independent reproducer) + `vectors/` golden test — drift between code and committed vectors fails the build |
-| **Canonical, deterministic encoding** | `canon/` length-prefixed, domain-separated signing encoder | golden vectors regenerated-and-compared byte-for-byte on every test run |
-| **Representable timestamps** (SPEC §3) | Every timestamp-bearing message verifier checks `canon.ValidTime` before checking the signature; a signature over incomplete canonical bytes cannot authorize an invalid timestamp | `TestVerifyRejectsUnrepresentableTime`, `TestVerifyRepresentableTimeBoundaries`, and `FuzzMessageVerification` |
+| **Legibility is an output, not a comment** | `SPEC.md` is normative and a build deliverable: a foreign implementer builds from it without reading this source | `testdata/vectors.json` has both suites and the keyset upgrade. The independent Python reproducer checks canonical bytes and Ed25519 signatures. The Go golden tests also check ML-DSA-65 signatures. |
+| **Canonical, deterministic encoding** | `canon/` encodes length-prefixed signing payloads with separate Ed25519, ML-DSA-65, and keyset-upgrade domains (SPEC §§3, 4, 11, 12) | `TestVectors` compares all golden bytes and signatures. `testdata/reproduce_spec.py` independently checks all 15 ML-DSA-65 preimages and the upgrade preimage. |
+| **Representable timestamps** (SPEC §3) | Every timestamp-bearing message verifier checks `canon.ValidTime` before checking the signature; a signature over incomplete canonical bytes cannot authorize an invalid timestamp | `TestVerifyRejectsUnrepresentableTime` and `TestVerifyRepresentableTimeBoundaries` cover Ed25519 and ML-DSA-65. `FuzzMessageVerification` covers Ed25519. |
+| **Registered signature suite** (SPEC §§11–12) | Core `VerifyWith` selects one configured suite. Operator verification rejects active maps with mixed algorithms. | `TestCoreMessagesAcceptMLDSA65OnlyWithMatchingKey` and `TestOperatorMLDSA65SigningPaths` |
 
 ## JFA registry bindings
 
@@ -48,10 +49,23 @@ Named per the architecture's honesty rule: a worked example that concealed where
 - **`anchor/` is a stub, labeled as such in its package doc.** Witnessed, append-only anchoring of employment claims (job in, result out, meter) is reserved, not built. Until it exists, a coordinator's account of completed work is self-attested — the architecture's open problem 6, coupling to open problem 2.
 - **v0 is UNSTABLE.** Wire shapes may change without compatibility guarantees until v1; consumers pin published tags.
 - **Sovereign compute buys mechanical, not economic, exit** (open problem 7). This protocol caps how concentrated hosting can become; it cannot fund anyone's exit. Named, not solved.
+- **Independent ML-DSA-65 verification.** The Python conformance check covers
+  ML-DSA-65 canonical bytes and the upgrade's outgoing Ed25519 signatures.
+  Verification of the ML-DSA-65 signatures uses Go's `crypto/mldsa`. Independent
+  cross-language verification of those signatures remains open.
 
 ## Dependency declaration
 
-Depends on: the Go standard library. Nothing else — no other NTARI module, no third-party module, nothing above or beside it in the stack. The CI check makes a violation a failed build rather than a review catch.
+The reference library requires Go 1.27.0 or later for `crypto/mldsa` and uses
+only the Go standard library. CI checks that the module remains a dependency
+leaf.
+
+## Proposed v0.5.0 release
+
+Release v0.4.0 first with the response-framing changes. The proposed v0.5.0
+adds ML-DSA-65 signing domains and the Ed25519-authorized operator keyset
+upgrade. It preserves existing Ed25519 signing bytes and requires Go 1.27.
+Coordinate the Cloudy and SoHoLINK upgrades before activating the new suite.
 
 ## Reference response transport binding
 
@@ -79,8 +93,9 @@ in signed test fixtures. Signed message domains remain `v0`, and this framing
 change preserves the canonical fields and signatures.
 
 The `Assignment` resource limits (`Spec.VCPUs`, `Spec.MemMB`; SPEC §4.3) change
-the `Assignment` signing bytes, so they ship in a release after v0.4.0.
-Coordinators and nodes must move to that release together: a node on an earlier
+the `Assignment` signing bytes in both suites (`/v0` and `/v1-mldsa`), so they
+ship in a release after v0.4.0. If that release is the proposed v0.5.0, it does
+not preserve the Ed25519 `Assignment` bytes. Coordinators and nodes must move to that release together: a node on an earlier
 release cannot verify the new assignments. `TestJobSpecCheckLimits` and
 `TestAssignmentSignsResourceLimits` check the §4.3 rules, and the golden vectors
 pin the bytes. The rule that a node holds a running job to its limits is

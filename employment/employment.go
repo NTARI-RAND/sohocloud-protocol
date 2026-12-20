@@ -6,12 +6,14 @@ package employment
 
 import (
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"errors"
 	"time"
 
 	"github.com/NTARI-RAND/sohocloud-protocol/canon"
 	"github.com/NTARI-RAND/sohocloud-protocol/fees"
 	"github.com/NTARI-RAND/sohocloud-protocol/identity"
+	"github.com/NTARI-RAND/sohocloud-protocol/signature"
 )
 
 // JobSpec describes the work. It is carried opaquely enough to stay
@@ -109,7 +111,11 @@ const (
 // CanonicalBytes returns the deterministic signing payload for the assignment,
 // Signature excluded.
 func (a Assignment) CanonicalBytes() []byte {
-	b := canon.New(domainAssignment)
+	return a.canonicalBytes(signature.Ed25519)
+}
+
+func (a Assignment) canonicalBytes(algorithm string) []byte {
+	b := canon.New(signature.Domain(domainAssignment, algorithm))
 	b.String(a.JobID)
 	b.String(string(a.NodeID))
 	b.String(a.Spec.Workload)
@@ -137,14 +143,38 @@ func (a *Assignment) Sign(priv ed25519.PrivateKey) {
 // Verify reports whether Signature is a valid coordinator signature over the
 // assignment.
 func (a Assignment) Verify(pub ed25519.PublicKey) bool {
+	return a.VerifyWith(signature.Ed25519, pub)
+}
+
+// SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+func (a *Assignment) SignMLDSA65(key *mldsa.PrivateKey) error {
+	sig, err := signature.SignMLDSA65(key, a.canonicalBytes(signature.MLDSA65))
+	if err != nil {
+		return err
+	}
+	a.Signature = sig
+	return nil
+}
+
+// VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
+func (a Assignment) VerifyMLDSA65(pub []byte) bool {
+	return a.VerifyWith(signature.MLDSA65, pub)
+}
+
+// VerifyWith verifies using the algorithm and public key from the trusted registry.
+func (a Assignment) VerifyWith(algorithm string, pub []byte) bool {
 	return canon.ValidTime(a.OfferedAt) &&
-		canon.VerifySig(pub, a.CanonicalBytes(), a.Signature)
+		signature.Verify(algorithm, pub, a.canonicalBytes(algorithm), a.Signature)
 }
 
 // CanonicalBytes returns the deterministic signing payload for the decline,
 // Signature excluded.
 func (d Decline) CanonicalBytes() []byte {
-	b := canon.New(domainDecline)
+	return d.canonicalBytes(signature.Ed25519)
+}
+
+func (d Decline) canonicalBytes(algorithm string) []byte {
+	b := canon.New(signature.Domain(domainDecline, algorithm))
 	b.String(d.JobID)
 	b.String(string(d.NodeID))
 	b.String(string(d.Reason))
@@ -159,14 +189,38 @@ func (d *Decline) Sign(priv ed25519.PrivateKey) {
 
 // Verify reports whether Signature is a valid node signature over the decline.
 func (d Decline) Verify(pub ed25519.PublicKey) bool {
+	return d.VerifyWith(signature.Ed25519, pub)
+}
+
+// SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+func (d *Decline) SignMLDSA65(key *mldsa.PrivateKey) error {
+	sig, err := signature.SignMLDSA65(key, d.canonicalBytes(signature.MLDSA65))
+	if err != nil {
+		return err
+	}
+	d.Signature = sig
+	return nil
+}
+
+// VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
+func (d Decline) VerifyMLDSA65(pub []byte) bool {
+	return d.VerifyWith(signature.MLDSA65, pub)
+}
+
+// VerifyWith verifies using the algorithm and public key from the trusted registry.
+func (d Decline) VerifyWith(algorithm string, pub []byte) bool {
 	return canon.ValidTime(d.DeclinedAt) &&
-		canon.VerifySig(pub, d.CanonicalBytes(), d.Signature)
+		signature.Verify(algorithm, pub, d.canonicalBytes(algorithm), d.Signature)
 }
 
 // CanonicalBytes returns the deterministic signing payload for the job report,
 // Signature excluded.
 func (r JobReport) CanonicalBytes() []byte {
-	b := canon.New(domainJobReport)
+	return r.canonicalBytes(signature.Ed25519)
+}
+
+func (r JobReport) canonicalBytes(algorithm string) []byte {
+	b := canon.New(signature.Domain(domainJobReport, algorithm))
 	b.String(r.JobID)
 	b.String(string(r.NodeID))
 	b.Int64(int64(r.ExitCode))
@@ -184,6 +238,26 @@ func (r *JobReport) Sign(priv ed25519.PrivateKey) {
 
 // Verify reports whether Signature is a valid node signature over the report.
 func (r JobReport) Verify(pub ed25519.PublicKey) bool {
+	return r.VerifyWith(signature.Ed25519, pub)
+}
+
+// SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+func (r *JobReport) SignMLDSA65(key *mldsa.PrivateKey) error {
+	sig, err := signature.SignMLDSA65(key, r.canonicalBytes(signature.MLDSA65))
+	if err != nil {
+		return err
+	}
+	r.Signature = sig
+	return nil
+}
+
+// VerifyMLDSA65 checks the v1 signature using the caller's trusted v1 key.
+func (r JobReport) VerifyMLDSA65(pub []byte) bool {
+	return r.VerifyWith(signature.MLDSA65, pub)
+}
+
+// VerifyWith verifies using the algorithm and public key from the trusted registry.
+func (r JobReport) VerifyWith(algorithm string, pub []byte) bool {
 	return canon.ValidTime(r.StartedAt) && canon.ValidTime(r.FinishedAt) &&
-		canon.VerifySig(pub, r.CanonicalBytes(), r.Signature)
+		signature.Verify(algorithm, pub, r.canonicalBytes(algorithm), r.Signature)
 }
