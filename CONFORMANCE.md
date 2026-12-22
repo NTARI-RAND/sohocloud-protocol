@@ -92,6 +92,15 @@ Use nonzero timestamps representable as signed 64-bit Unix nanoseconds, includin
 in signed test fixtures. Signed message domains remain `v0`, and this framing
 change preserves the canonical fields and signatures.
 
+The `Assignment` resource limits (`Spec.VCPUs`, `Spec.MemMB`; SPEC §4.3) change
+the `Assignment` signing bytes in both suites (`/v0` and `/v1-mldsa`), so they
+ship in a release after v0.4.0. If that release is the proposed v0.5.0, it does
+not preserve the Ed25519 `Assignment` bytes. Coordinators and nodes must move to that release together: a node on an earlier
+release cannot verify the new assignments. `TestJobSpecCheckLimits` and
+`TestAssignmentSignsResourceLimits` check the §4.3 rules, and the golden vectors
+pin the bytes. The rule that a node holds a running job to its limits is
+enforced on the node and is checked by each node implementation, not here.
+
 ## Reliability checks
 
 [RELIABILITY.md](RELIABILITY.md) maps transport and malformed-input coverage to
