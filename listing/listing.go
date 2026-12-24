@@ -154,7 +154,13 @@ func (l CapabilityListing) Verify(pub ed25519.PublicKey) bool {
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+// If a timestamp is out of range, it clears Signature and returns
+// canon.ErrTimeOutOfRange.
 func (l *CapabilityListing) SignMLDSA65(key *mldsa.PrivateKey) error {
+	if !canon.ValidTime(l.IssuedAt) {
+		l.Signature = nil
+		return canon.ErrTimeOutOfRange
+	}
 	sig, err := signature.SignMLDSA65(key, l.canonicalBytes(signature.MLDSA65))
 	if err != nil {
 		return err

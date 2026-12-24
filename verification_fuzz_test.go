@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/mldsa"
+	"errors"
 	"reflect"
 	"testing"
 	"time"
 
+	"github.com/NTARI-RAND/sohocloud-protocol/canon"
 	"github.com/NTARI-RAND/sohocloud-protocol/employment"
 	"github.com/NTARI-RAND/sohocloud-protocol/fees"
 	"github.com/NTARI-RAND/sohocloud-protocol/identity"
@@ -18,6 +20,8 @@ import (
 )
 
 type nodeMessage interface {
+	SignMLDSA65(*mldsa.PrivateKey) error
+	VerifyMLDSA65([]byte) bool
 	CanonicalBytes() []byte
 	Sign(ed25519.PrivateKey)
 	Verify(ed25519.PublicKey) bool
@@ -52,10 +56,27 @@ func setMessageTimes(m nodeMessage, stamp time.Time) int {
 	return count
 }
 
+func setSignature(m nodeMessage, sig []byte) {
+	reflect.ValueOf(m).Elem().FieldByName("Signature").SetBytes(sig)
+}
+
+// mldsaPayload swaps the v0 domain tag at the start of the canonical bytes for
+// the ML-DSA-65 one (SPEC §12). Every core tag is short enough for a one-byte length.
+func mldsaPayload(m nodeMessage) []byte {
+	payload := m.CanonicalBytes()
+	end := 1 + int(payload[0])
+	tag := signature.Domain(string(payload[1:end]), signature.MLDSA65)
+	return append(append([]byte{byte(len(tag))}, tag...), payload[end:]...)
+}
+
+// timestampSuite signs the canonical bytes directly. The message signers refuse
+// unrepresentable times, which would hide a missing check in the verifier.
 type timestampSuite struct {
 	name     string
 	messages []nodeMessage
 	sign     func(*testing.T, nodeMessage)
+	produce  func(nodeMessage) error // the message's own signing method
+	timeErr  error                   // what produce returns for a bad time
 	verify   func(nodeMessage) bool
 }
 
@@ -79,21 +100,26 @@ func timestampSuites(t *testing.T) []timestampSuite {
 			name:     signature.Ed25519,
 			messages: nodeMessages(edPublic),
 			sign: func(t *testing.T, msg nodeMessage) {
-				msg.Sign(ed)
+				setSignature(msg, ed25519.Sign(ed, msg.CanonicalBytes()))
 			},
-			verify: func(msg nodeMessage) bool { return msg.Verify(edPublic) },
+			produce: func(msg nodeMessage) error { msg.Sign(ed); return nil },
+			verify:  func(msg nodeMessage) bool { return msg.Verify(edPublic) },
 		},
 		{
 			name:     signature.MLDSA65,
 			messages: pqMessages,
 			sign: func(t *testing.T, msg nodeMessage) {
 				t.Helper()
-				if err := msg.(interface{ SignMLDSA65(*mldsa.PrivateKey) error }).SignMLDSA65(pq); err != nil {
+				sig, err := signature.SignMLDSA65(pq, mldsaPayload(msg))
+				if err != nil {
 					t.Fatal(err)
 				}
+				setSignature(msg, sig)
 			},
+			produce: func(msg nodeMessage) error { return msg.SignMLDSA65(pq) },
+			timeErr: canon.ErrTimeOutOfRange,
 			verify: func(msg nodeMessage) bool {
-				return msg.(interface{ VerifyMLDSA65([]byte) bool }).VerifyMLDSA65(pqPublic)
+				return msg.VerifyMLDSA65(pqPublic)
 			},
 		},
 	}
@@ -151,34 +177,36 @@ func TestVerifyRepresentableTimeBoundaries(t *testing.T) {
 	}
 }
 
+// The producer methods must refuse to sign an unrepresentable time (§3).
 func TestSignRejectsUnrepresentableTime(t *testing.T) {
-	priv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{9}, 32))
-	pub := priv.Public().(ed25519.PublicKey)
 	badTimes := []time.Time{
 		{},
 		time.Unix(0, -1<<63).Add(-time.Nanosecond),
 		time.Unix(0, 1<<63-1).Add(time.Nanosecond),
 	}
-	for _, m := range nodeMessages(pub) {
-		value := reflect.ValueOf(m).Elem()
-		for field := 0; field < value.NumField(); field++ {
-			if value.Field(field).Type() != reflect.TypeOf(time.Time{}) {
-				continue
-			}
-			t.Run(value.Type().Name()+"/"+value.Type().Field(field).Name, func(t *testing.T) {
-				for _, bad := range badTimes {
-					setMessageTimes(m, time.Unix(0, 0))
-					m.Sign(priv)
-					if !m.Verify(pub) {
-						t.Fatal("could not sign message with Unix epoch timestamp")
-					}
-					value.Field(field).Set(reflect.ValueOf(bad))
-					m.Sign(priv)
-					if value.FieldByName("Signature").Len() != 0 {
-						t.Fatalf("Sign left a signature for %v", bad)
-					}
+	for _, suite := range timestampSuites(t) {
+		for _, m := range suite.messages {
+			value := reflect.ValueOf(m).Elem()
+			for field := 0; field < value.NumField(); field++ {
+				if value.Field(field).Type() != reflect.TypeOf(time.Time{}) {
+					continue
 				}
-			})
+				t.Run(suite.name+"/"+value.Type().Name()+"/"+value.Type().Field(field).Name, func(t *testing.T) {
+					for _, bad := range badTimes {
+						setMessageTimes(m, time.Unix(0, 0))
+						if err := suite.produce(m); err != nil || !suite.verify(m) {
+							t.Fatalf("could not sign message with Unix epoch timestamp: %v", err)
+						}
+						value.Field(field).Set(reflect.ValueOf(bad))
+						if err := suite.produce(m); !errors.Is(err, suite.timeErr) {
+							t.Fatalf("signing with %v returned %v, want %v", bad, err, suite.timeErr)
+						}
+						if value.FieldByName("Signature").Len() != 0 {
+							t.Fatalf("signing with %v left a signature", bad)
+						}
+					}
+				})
+			}
 		}
 	}
 }

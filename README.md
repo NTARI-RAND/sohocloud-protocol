@@ -85,13 +85,15 @@ ID, regardless of completion order, as well as the total fee requests.
 The reference client rejects trailing JSON values or junk in `PollJobs` and
 `Fees` responses, including with its zero-value configuration. JSON whitespace
 and unknown object fields remain accepted. Failed decoding returns no partial
-result. This stricter framing is proposed for module release v0.4.0 and
-preserves canonical message bytes and the `/v0` endpoints. The release also
+result. Module release v0.4.0 introduced this stricter framing. It preserves
+canonical message bytes and the `/v0` endpoints. That release also
 rejects out-of-range timestamps during signature verification, including Go's
-zero `time.Time` (year 1). The Unix epoch is valid. The reference `Sign` methods
-clear `Signature` if any timestamp is out of range. Use times representable as
-signed 64-bit Unix nanoseconds in signed fixtures.
+zero `time.Time` (year 1). The Unix epoch is valid. Use times
+representable as signed 64-bit Unix nanoseconds in signed fixtures.
 
+These changes come after v0.4.0. The reference `Sign` and `SignMLDSA65` methods
+clear `Signature` if any timestamp is out of range, and `SignMLDSA65` returns
+`canon.ErrTimeOutOfRange`.
 The reference handler applies a 1 MiB limit to POST bodies. Requests exceeding
 that limit receive HTTP 413 before reaching the coordinator.
 

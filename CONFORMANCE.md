@@ -85,13 +85,12 @@ signature preservation, and cancellation. CI runs
 shapes, and budgets against the shared fixtures. CI separately runs
 `testdata/reproduce_spec.py` to reproduce the canonical signing vectors.
 
-The proposed module release is **v0.4.0**. It is not published by this change;
-consumer dependency updates and clean tagged-module verification remain release
-gates. The release also includes stricter verification of signed times.
-Go's zero `time.Time` (year 1) is rejected. The Unix epoch is valid. The
-reference signers clear the signature for times outside the signed 64-bit Unix
-nanosecond range. Signed message domains remain `v0` and valid messages retain
-their canonical fields and signatures.
+Module release **v0.4.0** includes this framing and stricter verification of
+signed times. Go's zero `time.Time` (year 1) is rejected. The Unix epoch is valid.
+Changes after v0.4.0 make the reference signers clear the signature for times
+outside the signed 64-bit Unix nanosecond range, for both Ed25519 and ML-DSA-65.
+Existing message domains and the canonical fields and signatures of valid
+messages are unchanged.
 
 ## Reliability checks
 

@@ -190,7 +190,13 @@ func (l StorageLease) Verify(pub ed25519.PublicKey) bool {
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+// If a timestamp is out of range, it clears Signature and returns
+// canon.ErrTimeOutOfRange.
 func (l *StorageLease) SignMLDSA65(key *mldsa.PrivateKey) error {
+	if !canon.ValidTime(l.IssuedAt) || !canon.ValidTime(l.ExpiresAt) {
+		l.Signature = nil
+		return canon.ErrTimeOutOfRange
+	}
 	sig, err := signature.SignMLDSA65(key, l.canonicalBytes(signature.MLDSA65))
 	if err != nil {
 		return err
@@ -240,7 +246,13 @@ func (d LeaseDecline) Verify(pub ed25519.PublicKey) bool {
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+// If a timestamp is out of range, it clears Signature and returns
+// canon.ErrTimeOutOfRange.
 func (d *LeaseDecline) SignMLDSA65(key *mldsa.PrivateKey) error {
+	if !canon.ValidTime(d.DeclinedAt) {
+		d.Signature = nil
+		return canon.ErrTimeOutOfRange
+	}
 	sig, err := signature.SignMLDSA65(key, d.canonicalBytes(signature.MLDSA65))
 	if err != nil {
 		return err
@@ -289,7 +301,13 @@ func (r LeaseRelease) Verify(pub ed25519.PublicKey) bool {
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+// If a timestamp is out of range, it clears Signature and returns
+// canon.ErrTimeOutOfRange.
 func (r *LeaseRelease) SignMLDSA65(key *mldsa.PrivateKey) error {
+	if !canon.ValidTime(r.ReleasedAt) {
+		r.Signature = nil
+		return canon.ErrTimeOutOfRange
+	}
 	sig, err := signature.SignMLDSA65(key, r.canonicalBytes(signature.MLDSA65))
 	if err != nil {
 		return err
@@ -342,7 +360,13 @@ func (p ProofResponse) Verify(pub ed25519.PublicKey) bool {
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+// If a timestamp is out of range, it clears Signature and returns
+// canon.ErrTimeOutOfRange.
 func (p *ProofResponse) SignMLDSA65(key *mldsa.PrivateKey) error {
+	if !canon.ValidTime(p.RespondedAt) {
+		p.Signature = nil
+		return canon.ErrTimeOutOfRange
+	}
 	sig, err := signature.SignMLDSA65(key, p.canonicalBytes(signature.MLDSA65))
 	if err != nil {
 		return err
