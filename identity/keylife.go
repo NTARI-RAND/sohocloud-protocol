@@ -62,7 +62,12 @@ func (k KeyRotation) canonicalBytes(algorithm string) []byte {
 }
 
 // Sign sets Signature using the node's OLD (current) private key.
+// If a timestamp is out of range, Sign clears Signature instead.
 func (k *KeyRotation) Sign(priv ed25519.PrivateKey) {
+	if !canon.ValidTime(k.RotatedAt) {
+		k.Signature = nil
+		return
+	}
 	k.Signature = ed25519.Sign(priv, k.CanonicalBytes())
 }
 
@@ -78,7 +83,13 @@ func (k KeyRotation) Verify(currentPub ed25519.PublicKey) bool {
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+// If a timestamp is out of range, it clears Signature and returns
+// canon.ErrTimeOutOfRange.
 func (k *KeyRotation) SignMLDSA65(key *mldsa.PrivateKey) error {
+	if !canon.ValidTime(k.RotatedAt) {
+		k.Signature = nil
+		return canon.ErrTimeOutOfRange
+	}
 	sig, err := signature.SignMLDSA65(key, k.canonicalBytes(signature.MLDSA65))
 	if err != nil {
 		return err
@@ -116,7 +127,12 @@ func (k KeyRevocation) canonicalBytes(algorithm string) []byte {
 }
 
 // Sign sets Signature using the private half of the key being revoked.
+// If a timestamp is out of range, Sign clears Signature instead.
 func (k *KeyRevocation) Sign(priv ed25519.PrivateKey) {
+	if !canon.ValidTime(k.RevokedAt) {
+		k.Signature = nil
+		return
+	}
 	k.Signature = ed25519.Sign(priv, k.CanonicalBytes())
 }
 
@@ -137,7 +153,13 @@ func (k KeyRevocation) Verify(trustedPub ed25519.PublicKey) bool {
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+// If a timestamp is out of range, it clears Signature and returns
+// canon.ErrTimeOutOfRange.
 func (k *KeyRevocation) SignMLDSA65(key *mldsa.PrivateKey) error {
+	if !canon.ValidTime(k.RevokedAt) {
+		k.Signature = nil
+		return canon.ErrTimeOutOfRange
+	}
 	sig, err := signature.SignMLDSA65(key, k.canonicalBytes(signature.MLDSA65))
 	if err != nil {
 		return err
