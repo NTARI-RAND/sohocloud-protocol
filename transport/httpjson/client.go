@@ -84,10 +84,8 @@ func (c *Client) do(req *http.Request, out any) error {
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return &HTTPStatusError{
-			statusCode: resp.StatusCode,
-			message:    fmt.Sprintf("sohocloud: %s %s: status %d: %s", req.Method, req.URL.Path, resp.StatusCode, string(msg)),
-		}
+		message := fmt.Sprintf("sohocloud: %s %s: status %d: %s", req.Method, req.URL.Path, resp.StatusCode, string(msg))
+		return NewHTTPStatusError(resp.StatusCode, message)
 	}
 	return decodeSuccess(resp, out, c.MaxResponseBytes)
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/NTARI-RAND/sohocloud-protocol/employment"
 	"github.com/NTARI-RAND/sohocloud-protocol/listing"
+	"github.com/NTARI-RAND/sohocloud-protocol/liveness"
 	"github.com/NTARI-RAND/sohocloud-protocol/transport/httpjson"
 )
 
@@ -44,6 +45,7 @@ func TestClientResponses(t *testing.T) {
 		{"wrong JSON type", "{}", "cannot unmarshal object", http.StatusOK, "jobs"},
 		{"get failure", "try later", "sohocloud: GET /v0/jobs: status 503: try later", http.StatusServiceUnavailable, "jobs"},
 		{"post failure", "rejected", "sohocloud: POST /v0/listing: status 400: rejected", http.StatusBadRequest, "listing"},
+		{"first non-success status", "moved", "sohocloud: GET /v0/jobs: status 300: moved", http.StatusMultipleChoices, "jobs"},
 		{"not modified", "", "sohocloud: GET /v0/jobs: status 304: ", http.StatusNotModified, "jobs"},
 		{"forbidden", "forbidden", "sohocloud: GET /v0/jobs: status 403: forbidden", http.StatusForbidden, "jobs"},
 		{"conflict", "conflict", "sohocloud: POST /v0/report: status 409: conflict", http.StatusConflict, "report"},
@@ -101,20 +103,26 @@ func invokeRequest(c *httpjson.Client, ctx context.Context, method string) error
 	switch method {
 	case "listing":
 		return c.SubmitListing(ctx, listing.CapabilityListing{})
+	case "heartbeat":
+		return c.Heartbeat(ctx, liveness.Heartbeat{})
+	case "decline":
+		return c.Decline(ctx, employment.Decline{})
 	case "report":
 		return c.ReportJob(ctx, employment.JobReport{})
 	case "jobs":
 		_, err := c.PollJobs(ctx, "node-1")
 		return err
-	default:
+	case "fees":
 		_, err := c.Fees(ctx)
 		return err
+	default:
+		panic("unknown coordinator operation: " + method)
 	}
 }
 
 func TestClientRequestFailures(t *testing.T) {
 	transportError := errors.New("connection failed")
-	for _, method := range []string{"listing", "jobs", "fees"} {
+	for _, method := range []string{"listing", "heartbeat", "jobs", "decline", "report", "fees"} {
 		t.Run(method, func(t *testing.T) {
 			client := &httpjson.Client{
 				BaseURL: coordinatorTestURL,
@@ -140,7 +148,7 @@ func TestClientPropagatesCancellation(t *testing.T) {
 			return nil, r.Context().Err()
 		})},
 	}
-	for _, method := range []string{"listing", "jobs", "fees"} {
+	for _, method := range []string{"listing", "heartbeat", "jobs", "decline", "report", "fees"} {
 		t.Run(method, func(t *testing.T) {
 			if err := invokeRequest(client, ctx, method); !errors.Is(err, context.Canceled) {
 				t.Fatalf("canceled request error = %v", err)

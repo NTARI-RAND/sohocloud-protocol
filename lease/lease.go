@@ -175,7 +175,12 @@ func (l StorageLease) canonicalBytes(algorithm string) []byte {
 }
 
 // Sign sets Signature using the coordinator's private key.
+// If a timestamp is out of range, Sign clears Signature instead.
 func (l *StorageLease) Sign(priv ed25519.PrivateKey) {
+	if !canon.ValidTime(l.IssuedAt) || !canon.ValidTime(l.ExpiresAt) {
+		l.Signature = nil
+		return
+	}
 	l.Signature = ed25519.Sign(priv, l.CanonicalBytes())
 }
 
@@ -185,7 +190,13 @@ func (l StorageLease) Verify(pub ed25519.PublicKey) bool {
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+// If a timestamp is out of range, it clears Signature and returns
+// canon.ErrTimeOutOfRange.
 func (l *StorageLease) SignMLDSA65(key *mldsa.PrivateKey) error {
+	if !canon.ValidTime(l.IssuedAt) || !canon.ValidTime(l.ExpiresAt) {
+		l.Signature = nil
+		return canon.ErrTimeOutOfRange
+	}
 	sig, err := signature.SignMLDSA65(key, l.canonicalBytes(signature.MLDSA65))
 	if err != nil {
 		return err
@@ -220,7 +231,12 @@ func (d LeaseDecline) canonicalBytes(algorithm string) []byte {
 }
 
 // Sign sets Signature using the node's private key.
+// If a timestamp is out of range, Sign clears Signature instead.
 func (d *LeaseDecline) Sign(priv ed25519.PrivateKey) {
+	if !canon.ValidTime(d.DeclinedAt) {
+		d.Signature = nil
+		return
+	}
 	d.Signature = ed25519.Sign(priv, d.CanonicalBytes())
 }
 
@@ -230,7 +246,13 @@ func (d LeaseDecline) Verify(pub ed25519.PublicKey) bool {
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+// If a timestamp is out of range, it clears Signature and returns
+// canon.ErrTimeOutOfRange.
 func (d *LeaseDecline) SignMLDSA65(key *mldsa.PrivateKey) error {
+	if !canon.ValidTime(d.DeclinedAt) {
+		d.Signature = nil
+		return canon.ErrTimeOutOfRange
+	}
 	sig, err := signature.SignMLDSA65(key, d.canonicalBytes(signature.MLDSA65))
 	if err != nil {
 		return err
@@ -264,7 +286,12 @@ func (r LeaseRelease) canonicalBytes(algorithm string) []byte {
 }
 
 // Sign sets Signature using the node's private key.
+// If a timestamp is out of range, Sign clears Signature instead.
 func (r *LeaseRelease) Sign(priv ed25519.PrivateKey) {
+	if !canon.ValidTime(r.ReleasedAt) {
+		r.Signature = nil
+		return
+	}
 	r.Signature = ed25519.Sign(priv, r.CanonicalBytes())
 }
 
@@ -274,7 +301,13 @@ func (r LeaseRelease) Verify(pub ed25519.PublicKey) bool {
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+// If a timestamp is out of range, it clears Signature and returns
+// canon.ErrTimeOutOfRange.
 func (r *LeaseRelease) SignMLDSA65(key *mldsa.PrivateKey) error {
+	if !canon.ValidTime(r.ReleasedAt) {
+		r.Signature = nil
+		return canon.ErrTimeOutOfRange
+	}
 	sig, err := signature.SignMLDSA65(key, r.canonicalBytes(signature.MLDSA65))
 	if err != nil {
 		return err
@@ -312,7 +345,12 @@ func (p ProofResponse) canonicalBytes(algorithm string) []byte {
 }
 
 // Sign sets Signature using the node's private key.
+// If a timestamp is out of range, Sign clears Signature instead.
 func (p *ProofResponse) Sign(priv ed25519.PrivateKey) {
+	if !canon.ValidTime(p.RespondedAt) {
+		p.Signature = nil
+		return
+	}
 	p.Signature = ed25519.Sign(priv, p.CanonicalBytes())
 }
 
@@ -322,7 +360,13 @@ func (p ProofResponse) Verify(pub ed25519.PublicKey) bool {
 }
 
 // SignMLDSA65 signs the v1 payload with the supplied ML-DSA-65 private key.
+// If a timestamp is out of range, it clears Signature and returns
+// canon.ErrTimeOutOfRange.
 func (p *ProofResponse) SignMLDSA65(key *mldsa.PrivateKey) error {
+	if !canon.ValidTime(p.RespondedAt) {
+		p.Signature = nil
+		return canon.ErrTimeOutOfRange
+	}
 	sig, err := signature.SignMLDSA65(key, p.canonicalBytes(signature.MLDSA65))
 	if err != nil {
 		return err

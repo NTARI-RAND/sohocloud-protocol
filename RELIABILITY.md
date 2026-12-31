@@ -15,6 +15,7 @@ go build ./...
 go test ./...
 go test -race ./...
 python3 testdata/reproduce_spec.py
+python3 testdata/reproduce_responses.py
 go list -m all
 ```
 
@@ -40,11 +41,14 @@ recorders/transports, so each iteration needs no listener or remote service.
 
 - Transport tests cover all six operations, signed payload preservation, escaped
   node IDs, methods, malformed JSON, error propagation, body cleanup, concurrent
-  calls, and cancellation before and during an HTTP request.
+  calls, and cancellation before and during an HTTP request. They also enforce
+  the POST request-body cap and strict single-document success framing for jobs
+  and fees (SPEC §7.1).
 - Timestamp tests exercise every `time.Time` field on the twelve signed message
   types, including each field of two-timestamp messages independently. They
-  reject zero/out-of-range instants even when signed over incomplete encoder
-  output; both valid int64-nanosecond endpoints still verify (SPEC §3).
+  check that producers clear signatures for out-of-range times and that
+  verifiers reject them. Both valid int64-nanosecond endpoints and the Unix
+  epoch are accepted (SPEC §3).
 - Fuzz targets exercise both JSON decode paths, panic-safe signature verification,
   all twelve timestamp-bearing message families, and all three operator families.
   Beyond its signed seeds, `FuzzOperatorVerification` primarily checks panic
@@ -59,7 +63,9 @@ recorders/transports, so each iteration needs no listener or remote service.
 `.github/workflows/reliability.yml` runs race checks and five 10-second fuzz jobs
 on PRs and pushes to `main`. Its daily schedule runs each target for 60 seconds;
 manual runs use 10 seconds. Scheduled execution begins after this workflow lands
-on the default branch. Existing build/vet/test and Python CI jobs remain intact.
+on the default branch. GitHub automatically disables scheduled workflows in
+public repositories after 60 days without repository activity. See
+[GitHub's workflow reactivation instructions](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows).
 
 The fuzz step has a 10-minute timeout within the 15-minute job budget, leaving
 time for the failure upload. If the step fails or times out, the workflow
